@@ -16,7 +16,7 @@ const objects = new Objects(host);
 
 // Describe a two-field struct type and register it with the node.
 // Registration is node-memory-only (does not survive a restart) and requires
-// mod.auth.store_objects_action.
+// mod.objects.register_blueprint_action.
 const [blueprintID] = await objects.registerBlueprint({
   type: 'example.message',
   fields: [

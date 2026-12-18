@@ -12,10 +12,9 @@
  * info,adopt,swarm_status,derive_identity,bootstrap,join}.md`, and
  * `.../types/mod.user.{info,derive_identity_result,bootstrap_result}.md`).
  *
- * The membership ceremony of earlier astrald versions (`user.new_node_contract`,
- * `user.accept_membership`, `user.accept_contract`) is gone: a node joins with
- * {@link User.join}, or is adopted with {@link User.adopt}, and its Membership
- * is a contract the swarm's issuer signs on an approval. The remaining
+ * A node joins with {@link User.join}, or is adopted with {@link User.adopt},
+ * and its Membership is a contract the swarm's issuer signs on an approval;
+ * the contract ceremony ops of earlier astrald versions are gone. The remaining
  * `user.*` ops (`user.answer_request`, `user.swarm_requests`, `user.introduce`,
  * `user.carry_join`, …) have no client method here and are intentionally
  * omitted.

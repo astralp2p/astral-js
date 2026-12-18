@@ -19,8 +19,7 @@
  *   - `ops/apphost.request_contract.md` with `../auth/types/mod.auth.clause.md`;
  *   - `ops/apphost.raise_app_request.md` with `types/mod.apphost.app_request.md`.
  *
- * Node-local grants (`apphost.grant`, `request_grant`, `list_grants`,
- * `revoke`) are gone from the node: an app holds the hosting contract its host
+ * The node keeps no node-local grants: an app holds the hosting contract its host
  * issued, which carries the hosted identity role and nothing else, and asks for
  * actions with {@link Apphost.requestContract}. The remaining `apphost.*` ops
  * (token management, handlers, object holds, `whoami`, …) are ADVANCED for

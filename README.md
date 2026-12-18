@@ -87,9 +87,8 @@ import { Crypto } from 'astral-js/api/crypto';
 import { Tree } from 'astral-js/api/tree';
 import { Objects } from 'astral-js/api/objects';
 import { Apphost } from 'astral-js/api/apphost';
-import { Sys, Policies } from 'astral-js/api/sys';
+import { Sys } from 'astral-js/api/sys';
 import { User } from 'astral-js/api/user';
-import { discoveryPermit } from 'astral-js/api/services';
 
 const dir = new Dir(host);
 const id = await dir.resolve('alice'); // Identity
@@ -127,30 +126,39 @@ const bp = await objects.getBlueprint('app.message'); // Blueprint
 
 // A fresh node appoints its manager first; user.info reports the node state.
 const { State } = await new User(host).info(); // 'fresh' | 'unclaimed' | 'claimed'
-const manager = await new Sys(host).registerManager({
-  name: 'control-plane',
-  policies: [{ policy: Policies.appRegister, operation: 'cp.approve_app' }],
-});
+const manager = await new Sys(host).registerManager({ name: 'control-plane' });
 
-// Register as an app (anonymous host), then ask for a scoped grant with the token.
+// Register as an app (anonymous host). The app holds the hosting contract the
+// node issues it, which carries the hosted identity role and nothing else.
 const apphost = new Apphost(host);
-const { Token, Identity } = await apphost.register({
+const { Token } = await apphost.register({
   name: 'My App',
-  permits: ['mod.auth.see_objects_action'],
   evaluator: false, // this app does not serve vfs.authorize
 });
-const app = new Apphost(await connect(url, { token: Token }));
-await app.requestGrant([discoveryPermit(['inference'])], { durationMs: 3600000 });
 
-// Admin (a host connected with an admin token): list, add and revoke grants.
-const admin = new Apphost(await connect(url, { token: adminToken }));
-const grants = await admin.listGrants(Identity); // [{ ID, Permit, ExpiresAt }]
-await admin.grant(Identity, ['mod.auth.see_objects_action'], { durationMs: 60000 });
-await admin.revoke(Identity, { id: grants[0].ID }); // or { action }
+// Reconnect with the token and ask the swarm for an action. The clauses stream
+// to the node; the call waits (up to the request's 1 hour) for the contract.
+const app = new Apphost(await connect(url, { token: Token }));
+const { requestId, answers, contract } = await app.requestContract(
+  ['mod.objects.read_object_action'],
+  { onProgress: (o) => console.log(o.type) }, // request ID, then each answer
+);
+
+// Ask the swarm for a yes or no about something; returns the request's entry ID.
+await app.raiseAppRequest(subjectIdentity, 'share-list');
+
+// Bring a node into the swarm, or join one, with powers besides the Membership.
+await new User(host).adopt(node, { powers: ['manage_user_data'] });
+await new User(host).join(carrier, { powers: ['manage_user_data'] });
 ```
 
-Grants accumulate: a new grant never replaces an earlier one. Constraints on an
-action that ignores them are stored as sent and have no effect.
+Astrald master keeps no node-local grants. An app asks for actions with
+`requestContract`, and a node answers the requests in SwarmState with
+`user.answer_request`. A clause (`mod.auth.clause`, `{ Type, Constraints,
+Delegation }`) names an action or, at `Delegation` 0, a role; it grants only
+when the walk of authority reaches a chain root, so ask for what the swarm can
+give an app (reads of objects and of a VFS). A refused clause answers
+`invalid clause: <type>: <detail>`.
 
 ## Primitives
 
@@ -221,11 +229,19 @@ submodule ([astral-docs](https://github.com/astralp2p/astral-docs)).
 ## Status & caveats
 
 `astral.json.v1` over WebSocket only. Not yet implemented (needs the future IPC
-transport or is otherwise deferred): `objects.read` (raw bytes), the advanced
-protocol ops, and the `user` protocol. A few wire shapes are inherited from the
+transport or is otherwise deferred): `objects.read` (raw bytes) and the advanced
+protocol ops. A few wire shapes are inherited from the
 Python reference client and marked in the source as needing confirmation against
 a live node (`crypto.public_key`, `crypto.verify_text_signature`,
 `objects.contains`).
+
+## Verified against
+
+astrald revision **0254e00c** (master), with the protocol pages of astral-docs
+**69e02c5f** and the types of astral-go **7d6b9d6c**. This is verified at unit
+level only: every op client is checked against its astral-docs op page, and
+request shapes are pinned to `json.Marshal` output of astral-go. No test runs
+against a live daemon.
 
 ## License
 

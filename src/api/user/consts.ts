@@ -2,9 +2,6 @@
 
 /** The `user.*` operation names, sent as the op of an apphost query. */
 export const Ops = {
-  newNodeContract: 'user.new_node_contract',
-  acceptMembership: 'user.accept_membership',
-  acceptContract: 'user.accept_contract',
   expel: 'user.expel',
   info: 'user.info',
   adopt: 'user.adopt',
@@ -37,3 +34,17 @@ export const BOOTSTRAP_RESULT_TYPE = 'mod.user.bootstrap_result';
 
 /** Wire type tag of the `user.derive_identity` reply. */
 export const DERIVE_IDENTITY_RESULT_TYPE = 'mod.user.derive_identity_result';
+
+/**
+ * The powers `user.adopt` and `user.join` take besides the Membership, one
+ * word each. `manage_swarm` names the swarm manager role and
+ * `manage_user_data` the swarm trusted member role; a request for
+ * `manage_swarm` is approved by the user alone.
+ */
+export const Powers = {
+  manageSwarm: 'manage_swarm',
+  manageUserData: 'manage_user_data',
+} as const;
+
+/** One of the {@link Powers} words. */
+export type Power = (typeof Powers)[keyof typeof Powers];

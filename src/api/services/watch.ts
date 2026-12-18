@@ -135,7 +135,7 @@ export class Watcher {
   }
 
   /**
-   * The watched services the caller holds no discovery permit for on some
+   * The watched services the caller does not hold the discovery action for on some
    * contributing node; their private offerings there are filtered.
    */
   notGranted(): string[] {

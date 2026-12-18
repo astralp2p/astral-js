@@ -3,7 +3,8 @@ import { Host } from '../src/apphost/index.js';
 import type { Transport } from '../src/apphost/session.js';
 import { parseIdentity, type AstralObject } from '../src/astral/index.js';
 import { ProtocolError, RemoteError } from '../src/astral/errors.js';
-import { Ops, Policies, Refusals, Sys, Types } from '../src/api/sys/index.js';
+import * as sysApi from '../src/api/sys/index.js';
+import { Ops, Refusals, Sys, Types } from '../src/api/sys/index.js';
 import * as apphost from '../src/api/apphost/index.js';
 import { GUEST, NODE, recordingTransport } from './helpers/recording-transport.js';
 
@@ -25,7 +26,12 @@ describe('sys consts', () => {
   it('names the sys op and wire types', () => {
     expect(Ops.registerManager).toBe('sys.register_manager');
     expect(Types.registerManagerRequest).toBe('mod.sys.register_manager_request');
-    expect(Types.policyBinding).toBe('mod.sys.policy_binding');
+  });
+
+  it('leaves no policy surface in sys', () => {
+    expect(sysApi).not.toHaveProperty('Policies');
+    expect(Types).not.toHaveProperty('policyBinding');
+    expect(Refusals.policiesRemoved).toBe('policies are removed: send no Policies');
   });
 
   it('leaves no manager appointment in apphost', () => {
@@ -44,11 +50,7 @@ describe('Sys.registerManager', () => {
 
     const token = await sysOn(transport).registerManager({
       name: 'control-plane',
-      permits: ['mod.user.see_swarm_action'],
-      policies: [
-        { policy: Policies.appRegister, operation: 'cp.approve_app' },
-        { policy: Policies.swarmJoin, operation: 'cp.approve_join', timeoutMs: 300000 },
-      ],
+      contractClauses: ['mod.vfs.read_action'],
     });
 
     expect(token).toEqual(TOKEN);
@@ -58,12 +60,8 @@ describe('Sys.registerManager', () => {
         type: 'mod.sys.register_manager_request',
         value: {
           Name: 'control-plane',
-          GrantPermits: [{ Action: 'mod.user.see_swarm_action', Constraints: null, Delegation: 0 }],
-          ContractPermits: [],
-          Policies: [
-            { Policy: 'app_register', Operation: 'cp.approve_app', Timeout: 0 },
-            { Policy: 'swarm_join', Operation: 'cp.approve_join', Timeout: 300000000000 },
-          ],
+          ContractPermits: [{ Type: 'mod.vfs.read_action', Constraints: null, Delegation: 0 }],
+          Policies: [],
         },
       },
     ]);
@@ -78,46 +76,46 @@ describe('Sys.registerManager', () => {
     expect(streamed).toEqual([
       {
         type: 'mod.sys.register_manager_request',
-        value: { Name: '', GrantPermits: [], ContractPermits: [], Policies: [] },
+        value: { Name: '', ContractPermits: [], Policies: [] },
       },
     ]);
   });
 
-  it('sends no Vfs or Evaluator, which a register_manager_request lacks', async () => {
+  it('sends exactly Name, ContractPermits and an empty Policies', async () => {
     const { transport, streamed } = recordingTransport([TOKEN_REPLY]);
-    const opts = { vfs: false, evaluator: false } as apphost.RegisterOptions;
 
-    await sysOn(transport).registerManager(opts);
+    await sysOn(transport).registerManager({
+      name: 'x',
+      // Callers written for an older version may still pass these.
+      ...({ vfs: false, evaluator: false, permits: ['a.b'], policies: [{}] } as object),
+    });
 
     expect(Object.keys(streamed[0]!.value as object).sort()).toEqual([
       'ContractPermits',
-      'GrantPermits',
       'Name',
       'Policies',
     ]);
+    expect((streamed[0]!.value as { Policies: unknown[] }).Policies).toEqual([]);
   });
 
-  it('names the five policies', () => {
-    expect(Object.values(Policies)).toEqual([
-      'app_register',
-      'grant_request',
-      'swarm_join',
-      'swarm_invite',
-      'contract_accept',
-    ]);
-  });
-
-  it('refuses a malformed permit or timeout before routing', async () => {
+  it('refuses a malformed clause before routing', async () => {
     const { transport, routed } = recordingTransport([TOKEN_REPLY]);
-    const sys = sysOn(transport);
 
-    await expect(sys.registerManager({ permits: [''] })).rejects.toThrow(TypeError);
-    await expect(
-      sys.registerManager({
-        policies: [{ policy: Policies.appRegister, operation: 'x', timeoutMs: -1 }],
-      }),
-    ).rejects.toThrow(RangeError);
+    await expect(sysOn(transport).registerManager({ contractClauses: [''] })).rejects.toThrow(
+      TypeError,
+    );
     expect(routed).toHaveLength(0);
+  });
+
+  it.each([
+    'invalid clause: mod.user.swarm_member_role: a role is not requestable',
+    'invalid clause: missing type',
+    'policies are removed: send no Policies',
+  ])('surfaces %s as a RemoteError', async (message) => {
+    const { transport, closes } = recordingTransport([{ type: 'error_message', value: message }]);
+
+    await expect(sysOn(transport).registerManager()).rejects.toThrow(new RemoteError(message));
+    expect(closes()).toBe(1);
   });
 
   it('surfaces node is not fresh as a RemoteError', async () => {

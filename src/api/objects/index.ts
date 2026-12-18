@@ -398,7 +398,10 @@ export class Objects {
    * `tree.set` — the node reads input until `eos`, encodes and commits each
    * object as a separate entry, and answers with the ids. An unknown
    * repository or a failed store streams an `error_message`, surfaced as a
-   * {@link RemoteError}.
+   * {@link RemoteError}. The caller must hold `mod.objects.store_object_action`
+   * for the repository: the node's user and the node pass it, an app the node
+   * hosts does not. A caller without it gets `not permitted`, also a
+   * {@link RemoteError}, before any repository is opened.
    *
    * @param objects The typed objects to store, each committed as its own entry.
    * @param opts.repo The repository to write into; the node's write-default
@@ -505,11 +508,13 @@ export class Objects {
    *
    * Registration lives in the node's memory: it covers **one node** and does
    * **not survive a restart**. The caller must hold
-   * `mod.auth.store_objects_action`; a caller without it is rejected before the
-   * node opens a repository.
+   * `mod.objects.register_blueprint_action`: the node's user, the node, every
+   * swarm member and an app the node hosts (through its hosting contract) pass
+   * it. A caller without it gets a `not permitted` `error_message`, surfaced as
+   * a {@link RemoteError}.
    *
    * A type name is still first-come within the node's lifetime: any holder of
-   * `mod.auth.store_objects_action` can take a name, and a name is not
+   * `mod.objects.register_blueprint_action` can take a name, and a name is not
    * reclaimable the way a stored object is.
    *
    * @param blueprints One descriptor or an array of them.
@@ -565,8 +570,10 @@ export class Objects {
    * `~tag:value`; a value with spaces is quoted, `artist:"Miles Davis"`. Which
    * tags a searcher honours is the searcher's choice.
    *
-   * The caller must hold `mod.auth.see_objects_action`; a refused query rejects
-   * this call before iteration. An unknown `repo` or a search that fails to
+   * The caller must hold `mod.objects.search_object_action` for `repo`: the
+   * node's user, the node and a swarm trusted member pass it, and an app only
+   * through a signed contract that carries it. A refused query answers
+   * `not permitted`, a {@link RemoteError} from the iteration. An unknown `repo` or a search that fails to
    * start streams an `error_message`, thrown as a {@link RemoteError} from the
    * iteration. Breaking out of the loop closes the query; aborting
    * `opts.signal` closes it without waiting for the next match.
@@ -598,9 +605,10 @@ export class Objects {
    * object no describer knows yields nothing. The node caps the call at one
    * minute.
    *
-   * The caller must hold `mod.auth.see_objects_action`; a refused query rejects
-   * this call before iteration. A streamed `error_message` is thrown as a
-   * {@link RemoteError} from the iteration. Breaking out of the loop closes the
+   * The caller must hold `mod.objects.search_object_action` for the object `id`
+   * (the node's user, the node and a swarm trusted member pass it); a refused
+   * query answers `not permitted`. A streamed `error_message`, that one
+   * included, is thrown as a {@link RemoteError} from the iteration. Breaking out of the loop closes the
    * query; aborting `opts.signal` closes it without waiting for the next
    * descriptor.
    *

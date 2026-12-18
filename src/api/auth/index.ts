@@ -1,4 +1,4 @@
-// api/auth — the auth protocol client (permission contracts: sign).
+// api/auth — the auth protocol client (authorization contracts: sign).
 // Built on the apphost WebSocket client's query. Basic op: signContract.
 // Populated by: dev/api-auth.
 
@@ -23,9 +23,10 @@
  * passed through as friendly {@link AstralObject}s: the caller supplies and
  * reads the object `value` directly. The type aliases below document the JSON
  * shape that is obvious from the Go types, but they remain structurally
- * `AstralObject`. A permit is typed as {@link PermitValue}: a flat
- * `{ Action, Constraints, Delegation }` object whose `Constraints` is a bundle,
- * a JSON array of `{ Type, Object }` envelopes ({@link BundleValue}).
+ * `AstralObject`. A clause is typed as {@link ClauseValue}: a flat
+ * `{ Type, Constraints, Delegation }` object whose `Type` names a role or an
+ * action and whose `Constraints` is a bundle, a JSON array of `{ Type, Object }`
+ * envelopes ({@link BundleValue}).
  *
  * Only this BASIC op lives here. The node's contract-query / verify /
  * authorize surface is not exposed through this client.
@@ -39,16 +40,17 @@ import type { AstralObject } from '../../astral/object.js';
 import { eos, isError } from '../../astral/object.js';
 import { RemoteError, ProtocolError, readErrorMessage } from '../../astral/errors.js';
 
-export { PERMIT_TYPE, permit, toPermit } from './types.js';
-export type { BundleValue, PermitInput, PermitValue } from './types.js';
+export { CLAUSE_TYPE, clause, toClause } from './types.js';
+export type { BundleValue, ClauseInput, ClauseValue } from './types.js';
 
 /**
  * The unsigned body of an authorization grant, sent to {@link Auth.signContract}.
  *
  * Structurally an {@link AstralObject}: `type` is `'mod.auth.contract'` and
  * `value` is the JSON object the Go `auth.Contract` marshals to — `Issuer` /
- * `Subject` (identity envelopes), `Permits` (a list of flat
- * {@link PermitValue} objects), and `ExpiresAt` (a time envelope). The caller
+ * `Subject` (identity strings), `Clauses` (a list of flat
+ * {@link ClauseValue} objects), `ExpiresAt` (a time) and the optional
+ * `RequestID`. The caller
  * builds and reads `value` directly (Go `api/auth/contract.go`).
  */
 export type Contract = AstralObject;
@@ -58,8 +60,10 @@ export type Contract = AstralObject;
  *
  * Structurally an {@link AstralObject}: `type` is `'mod.auth.signed_contract'`
  * and `value` is the JSON the Go `auth.SignedContract` marshals to — the
- * embedded contract fields plus `IssuerSig` / `SubjectSig` (`crypto.Signature`
- * envelopes, either possibly absent before signing completes). Passed through
+ * contract under `Contract` (`Issuer`, `Subject`, `Clauses`, `ExpiresAt`,
+ * `RequestID`; the embedded `*Contract` is not flattened) beside `IssuerSig` /
+ * `SubjectSig` (`crypto.Signature` envelopes, `null` before signing completes;
+ * read from a live node, astrald 0254e00c + astral-go 95921c24). Passed through
  * unschematized (Go `api/auth/signed_contract.go`).
  */
 export type SignedContract = AstralObject;
@@ -75,7 +79,7 @@ export type SignedContract = AstralObject;
  * // Ask the node to sign an unsigned contract; get the signed form back.
  * const signed = await auth.signContract({
  *   type: 'mod.auth.contract',
- *   value: { Issuer, Subject, Permits, ExpiresAt },
+ *   value: { Issuer, Subject, Clauses, ExpiresAt },
  * });
  * ```
  */
@@ -104,7 +108,10 @@ export class Auth {
    * LIVE-NODE CAVEAT: the node signs as the contract's `Issuer` and `Subject`,
    * so it must hold both private keys and neither signature may already be set —
    * otherwise its op sends an error (`already signed`, or a signing failure),
-   * surfaced here as a {@link RemoteError}. The reply is returned verbatim as an
+   * surfaced here as a {@link RemoteError}. The node checks every clause first
+   * and answers `invalid clause: <type>: <detail>` (or
+   * `invalid clause: missing type`) for a role at a `Delegation` above 0, an
+   * unknown type, a bare role check, or constraints the type does not take. The reply is returned verbatim as an
    * {@link AstralObject}; the SDK does not verify the signatures.
    *
    * @param contract The unsigned contract object to sign (type

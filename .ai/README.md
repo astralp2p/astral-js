@@ -66,27 +66,30 @@ same `Session` / `Transport` seam.
   `store(objects,{repo?})→ObjectID[]` (bidirectional: stream the objects + eos,
   collect one id per object),
   `registerBlueprint(bp|bp[])→ObjectID[]` (batch: define an object type; struct
-  or alias kind — node-memory-only, requires `mod.auth.store_objects_action`),
+  or alias kind — node-memory-only, requires `mod.objects.register_blueprint_action`),
   `getBlueprint(type)→Blueprint` (read a registered type back),
   `repositories()→RepositoryInfoValue[]` (the repository tree; `Kind` is
   `repository` or `group` — an empty group looks like a leaf in `Children`).
-- **user** — swarm membership: `newNodeContract(alias)`, `acceptMembership(contract, issuerSig)`, `expel(nodeID)`;
+- **user** — swarm membership: `expel(nodeID)`;
   status/management: `info()→UserInfoValue` (answers in every node state:
   `State` is `fresh`/`unclaimed`/`claimed` (`NodeStates`), `Manager` the
   identity `sys.register_manager` appointed, or `null`; aliases and contract
   are empty unless `claimed` — the claim probe, not a rejection),
-  `adopt(target)`,
+  `adopt(node, {powers?})→SignedContract` (sends `node` and `powers`, a comma list of
+  `manage_swarm` / `manage_user_data` (`Powers`), each once),
   `swarmStatus()→SwarmMemberValue[]` (member tag is the plural
   `mod.users.swarm_member`); setup of an unclaimed node:
   `deriveIdentity(words?, {passphrase?})→DeriveIdentityResultValue` (the user
   the words derive, with the derivation of `bootstrap`; claims nothing),
   `bootstrap(words?, {passphrase?})→BootstrapResultValue` (claims the node in
   one call; the reply's `Token` is an apphost access token for the user), and
-  `join(node)→SignedContract` (the node requests membership from a swarm node).
+  `join(carrier, {powers?})→SignedContract` (the node joins the swarm of a member node, with powers asked for).
   For `deriveIdentity` and `bootstrap` the words travel in the stream, never in
   the query; no words sends `generate=true` and the reply's `Mnemonic` carries
   the generated words.
-- **auth** — permission contracts: `signContract(contract)`.
+- **auth** — authorization contracts: `signContract(contract)` (a contract carries `Clauses`);
+  `clause(type, constraints?, {delegation?})` / `toClause` build a `mod.auth.clause`
+  value `{Type, Constraints, Delegation}` (`ClauseValue`).
 - **services** — provider: `advertise(handlers)→Binding` (`{ [service]: (caller) => Offering | null }`;
   `change(...callers)`, `changeAll()`, `close()`, `done`); consumer: `discover(names, follow?)→DiscoveryStream`
   of `not_granted` / `update` / `removed` / `initial` events (a `removed` names its `cause`), and
@@ -108,43 +111,53 @@ same `Session` / `Transport` seam.
   `seed(phrase,{passphrase?})`, `deriveKey(seed,{path?})` (the three input ops
   stream one object + eos, read one reply).
 - **apphost** (ops, `astral-js/api/apphost` — distinct from the client lib) —
-  `register({name?, permits?, contractPermits?, vfs?, evaluator?})→AccessTokenValue`
-  (mint a guest identity + token; streams one `mod.apphost.register_request`;
-  `vfs`/`evaluator` are sent as `Vfs`/`Evaluator` only when given, absent
-  means `true`: the node creates the app's VFS and names the app its
-  evaluator at `<app>:vfs.authorize`; an app that does not serve that op
-  passes `evaluator: false`),
-  `grant(identity, permits, {durationMs?})` (streams one
-  `mod.apphost.grant_request`, reads `ack`),
-  `requestGrant(permits, {durationMs?})` (streams one
-  `mod.apphost.request_grant_request`, reads `ack`; waits while a delegate
-  decides), `listGrants(identity)→GrantValue[]` (`mod.apphost.grant`:
-  `{ID, Permit, ExpiresAt}`, `ExpiresAt` `null` until revoked),
-  `revoke(identity, {id} | {action})`. Refusals are `RemoteError`s whose
-  messages are listed in `Refusals`. `discoveryPermit(services)` (at
-  `api/services`) builds a scoped discovery permit.
+  `register({name?, vfs?, evaluator?})→AccessTokenValue`
+  (mint a guest identity + token; streams one `mod.apphost.register_request`
+  `{Name, Vfs, Evaluator}`, which asks for no clauses; `vfs`/`evaluator` are
+  sent as `Vfs`/`Evaluator` only when given, absent means `true`: the node
+  creates the app's VFS and names the app its evaluator at
+  `<app>:vfs.authorize`; an app that does not serve that op passes
+  `evaluator: false`),
+  `requestContract(clauses, {onProgress?, signal?})→{requestId, answers, contract}`
+  (`apphost.request_contract`: streams one `mod.auth.clause` per clause, then
+  `eos`; a live chain answers the `mod.auth.signed_contract` at once with
+  `requestId` `null`, otherwise the node sends the request's `object_id.sha256`,
+  each answer — `signed_approval`, `signed_decline`, `signed_contract_proposal`,
+  `contract_signature` — and the contract, or `request expired`; a decline does
+  not end the wait; a role clause is refused),
+  `raiseAppRequest(subject, intent)→ObjectID` (`apphost.raise_app_request`:
+  `subject` and a 1–64 byte printable-ASCII `intent` as arguments; answers the
+  entry ID without waiting). Both need the app's own token (the hosted identity
+  role). Refusals are `RemoteError`s whose messages are listed in `Refusals`.
+  The node keeps no node-local grants, so the client has no grant methods.
+  `discoveryClause(services)` (at `api/services`)
+  builds a scoped `mod.services.discover_service_action` clause; no contract
+  grants that action (the user and a swarm manager hold it), so it only passes
+  the clause check.
 - **sys** (`astral-js/api/sys`) — the node's lifecycle (state and manager):
-  `registerManager({name?, permits?, contractPermits?, policies?})→AccessTokenValue`
+  `registerManager({name?, contractClauses?})→AccessTokenValue`
   (`sys.register_manager`: appoint the manager of a `fresh` node; streams one
-  `mod.sys.register_manager_request` whose `Policies` are
-  `mod.sys.policy_binding` values `{Policy, Operation, Timeout}`, policy
-  names in `Policies`; a node that is not fresh answers `node is not fresh`,
-  `Refusals.notFresh`). The default gate lists `sys.register_manager` in
-  `gate.tokenless` and `gate.states.fresh`. The manager holds
-  `mod.auth.configure_node_state_action` in every node state, which every
-  policy setter requires. Hard rename: there is no `apphost.register_manager`.
+  `mod.sys.register_manager_request` `{Name, ContractPermits: Clause[], Policies: []}`;
+  send no clauses, the manager's powers come from its appointment; `Policies`
+  are removed and always sent empty; a node that is not fresh answers
+  `node is not fresh`, `Refusals.notFresh`). The default gate lists
+  `sys.register_manager` in `gate.tokenless` and `gate.states.fresh`. Hard
+  rename: there is no `apphost.register_manager`.
 
 Method names mirror the op strings (camelCase of the op's operation segment):
-`user.new_node_contract`→`newNodeContract`, `dir.resolve`→`resolve`, etc. The three
-above (user/auth/services) pass complex signed objects — `Contract`,
-`Signature`, `SignedExpulsion`, `services.update` — through as `AstralObject`
-(a `Permit` is typed as `PermitValue`, `{Action, Constraints, Delegation}`,
-at `api/auth`; `Contract` and `Bundle` contents stay pass-through). They need
+`user.swarm_status`→`swarmStatus`, `dir.resolve`→`resolve`, etc. The three
+above (user/auth/services) pass complex signed objects — `SignedContract`,
+`SignedExpulsion`, `services.update` — through as `AstralObject` (a clause is
+typed as `ClauseValue`, `{Type, Constraints, Delegation}`, at `api/auth`;
+`Contract` and `Bundle` contents stay pass-through). They need
 **live-node confirmation** of the
 signing/exchange choreography before being treated as frozen.
 
 ## Deferred / caveats
 
+- Verified against astrald **0254e00c + astral-go 95921c24 (astrald PR #836)**
+  and astral-docs **69e02c5f**, on 2026-12-18: unit tests, and the live check
+  `test/live.test.ts` (see the README, "Verified against").
 - Deferred: native IPC (binary unix/tcp) transport, `objects.read` (raw
   unframed bytes — not representable over JSON), the advanced protocol ops
   (`dir.apply_filters`/`alias_map`, `tree.mount`,

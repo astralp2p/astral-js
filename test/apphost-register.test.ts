@@ -4,7 +4,6 @@ import type { Transport } from '../src/apphost/session.js';
 import { parseIdentity, type AstralObject } from '../src/astral/index.js';
 import { ProtocolError, QueryRejected, RemoteError } from '../src/astral/errors.js';
 import { Apphost, type RegisterOptions } from '../src/api/apphost/index.js';
-import { discoveryPermit } from '../src/api/services/index.js';
 import { GUEST, NODE, recordingTransport } from './helpers/recording-transport.js';
 
 const MINTED = parseIdentity('03' + 'd'.repeat(64));
@@ -39,8 +38,8 @@ describe('Apphost.register', () => {
 
   it.each([
     ['no options', undefined],
-    ['an empty permit list', { permits: [] }],
-    ['a name and permits', { name: 'x', permits: ['a.b'], contractPermits: ['c.d'] }],
+    ['a name', { name: 'x' }],
+    ['both switches', { vfs: true, evaluator: false }],
   ])('sends a bare apphost.register query for %s', async (_, opts) => {
     const { transport, routed, closes } = recordingTransport([TOKEN_REPLY]);
 
@@ -58,95 +57,54 @@ describe('Apphost.register', () => {
     expect(streamed).toEqual([
       {
         type: 'mod.apphost.register_request',
-        value: { Name: '', GrantPermits: [], ContractPermits: [] },
+        value: { Name: '' },
       },
     ]);
     expect(closes()).toBe(1);
   });
 
-  it('sends string permits as GrantPermits without constraints', async () => {
+  it('sends name as Name', async () => {
+    const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
+
+    await apphostOn(transport).register({ name: 'My App' });
+
+    expect(streamed[0]!.value).toEqual({ Name: 'My App' });
+    expect(closes()).toBe(1);
+  });
+
+  it('sends exactly the register_request fields: no GrantPermits or ContractPermits', async () => {
     const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
 
     await apphostOn(transport).register({
-      permits: ['mod.auth.see_objects_action', 'mod.user.see_swarm_action'],
+      name: 'x',
+      vfs: true,
+      evaluator: true,
+      // A caller written for an older version may still pass these.
+      ...({ permits: ['a.b'], contractPermits: ['c.d'] } as object),
     });
 
-    expect((streamed[0]!.value as Record<string, unknown>).GrantPermits).toEqual([
-      { Action: 'mod.auth.see_objects_action', Constraints: null, Delegation: 0 },
-      { Action: 'mod.user.see_swarm_action', Constraints: null, Delegation: 0 },
-    ]);
+    expect(Object.keys(streamed[0]!.value as object).sort()).toEqual(['Evaluator', 'Name', 'Vfs']);
     expect(closes()).toBe(1);
   });
 
-  it('sends name as Name and contractPermits as ContractPermits', async () => {
-    const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
-
-    await apphostOn(transport).register({
-      name: 'My App',
-      contractPermits: ['mod.auth.see_objects_action'],
-    });
-
-    expect(streamed[0]!.value).toEqual({
-      Name: 'My App',
-      GrantPermits: [],
-      ContractPermits: [
-        { Action: 'mod.auth.see_objects_action', Constraints: null, Delegation: 0 },
-      ],
-    });
-    expect(closes()).toBe(1);
-  });
-
-  it('passes a constrained permit through intact', async () => {
-    const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
-    const scoped = discoveryPermit(['inference']);
-
-    await apphostOn(transport).register({ permits: [scoped] });
-
-    expect((streamed[0]!.value as Record<string, unknown>).GrantPermits).toEqual([scoped]);
-    expect(closes()).toBe(1);
-  });
-
-  it('sends exactly the register_request fields', async () => {
-    const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
-
-    await apphostOn(transport).register({ name: 'x', permits: ['a.b'] });
-
-    expect(Object.keys(streamed[0]!.value as object).sort()).toEqual([
-      'ContractPermits',
-      'GrantPermits',
-      'Name',
-    ]);
-    expect(closes()).toBe(1);
-  });
-
-  // astral-go b34e2d6727ce json.Marshal of an apphost.RegisterRequest with an
-  // empty Name and no permits. Go writes a nil Vfs or Evaluator as null and
+  // astral-go 95921c24 json.Marshal of an apphost.RegisterRequest with an
+  // empty Name. Go writes a nil Vfs or Evaluator as null and
   // sorts the keys; astral-js leaves an unset field out, which the node reads
   // as null, so the comparison fills the absent fields with null and sorts.
   it.each([
-    [
-      'both absent',
-      {},
-      {},
-      '{"ContractPermits":[],"Evaluator":null,"GrantPermits":[],"Name":"","Vfs":null}',
-    ],
-    [
-      'Vfs false',
-      { vfs: false },
-      { Vfs: false },
-      '{"ContractPermits":[],"Evaluator":null,"GrantPermits":[],"Name":"","Vfs":false}',
-    ],
+    ['both absent', {}, {}, '{"Evaluator":null,"Name":"","Vfs":null}'],
+    ['Vfs false', { vfs: false }, { Vfs: false }, '{"Evaluator":null,"Name":"","Vfs":false}'],
     [
       'Evaluator false',
       { evaluator: false },
       { Evaluator: false },
-      '{"ContractPermits":[],"Evaluator":false,"GrantPermits":[],"Name":"","Vfs":null}',
+      '{"Evaluator":false,"Name":"","Vfs":null}',
     ],
     [
       'both true',
       { vfs: true, evaluator: true },
       { Vfs: true, Evaluator: true },
-      '{"ContractPermits":[],"Evaluator":true,"GrantPermits":[],"Name":"","Vfs":true}',
+      '{"Evaluator":true,"Name":"","Vfs":true}',
     ],
   ])('encodes %s as astral-go does', async (_, opts, fields, goJSON) => {
     const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
@@ -154,7 +112,7 @@ describe('Apphost.register', () => {
     await apphostOn(transport).register(opts);
 
     const value = streamed[0]!.value as Record<string, unknown>;
-    expect(value).toStrictEqual({ Name: '', GrantPermits: [], ContractPermits: [], ...fields });
+    expect(value).toStrictEqual({ Name: '', ...fields });
     expect(asGoJSON(value)).toBe(goJSON);
     expect(closes()).toBe(1);
   });
@@ -164,13 +122,7 @@ describe('Apphost.register', () => {
 
     await apphostOn(transport).register({ name: 'x', vfs: false, evaluator: true });
 
-    expect(streamed[0]!.value).toStrictEqual({
-      Name: 'x',
-      GrantPermits: [],
-      ContractPermits: [],
-      Vfs: false,
-      Evaluator: true,
-    });
+    expect(streamed[0]!.value).toStrictEqual({ Name: 'x', Vfs: false, Evaluator: true });
   });
 
   it.each([
@@ -186,15 +138,7 @@ describe('Apphost.register', () => {
     expect(closes()).toBe(0);
   });
 
-  it('refuses an invalid permit before routing', async () => {
-    const { transport, routed, closes } = recordingTransport([TOKEN_REPLY]);
-
-    await expect(apphostOn(transport).register({ permits: [''] })).rejects.toThrow(TypeError);
-    expect(routed).toHaveLength(0);
-    expect(closes()).toBe(0);
-  });
-
-  it('surfaces a policy refusal as a RemoteError', async () => {
+  it('surfaces a declined registration as a RemoteError', async () => {
     const { transport, closes } = recordingTransport([
       { type: 'error_message', value: 'registration declined' },
     ]);

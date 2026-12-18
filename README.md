@@ -237,11 +237,39 @@ a live node (`crypto.public_key`, `crypto.verify_text_signature`,
 
 ## Verified against
 
-astrald revision **0254e00c** (master), with the protocol pages of astral-docs
-**69e02c5f** and the types of astral-go **7d6b9d6c**. This is verified at unit
-level only: every op client is checked against its astral-docs op page, and
-request shapes are pinned to `json.Marshal` output of astral-go. No test runs
-against a live daemon.
+astrald **0254e00c + astral-go 95921c24 (astrald PR #836)**, with the protocol
+pages of astral-docs **69e02c5f**, on 2026-12-18. The op clients are checked
+against their astral-docs op pages, the request shapes against `json.Marshal`
+output of astral-go 95921c24 (regenerated at that revision: no change), and
+a live round trip against a running node of that revision passes (below).
+
+### Live check
+
+[`test/live.test.ts`](./test/live.test.ts) runs against a claimed astrald and
+is skipped unless the environment names one:
+
+```sh
+ASTRAL_LIVE_ENDPOINT=ws://127.0.0.1:8624/.ws \
+ASTRAL_LIVE_USER_TOKEN=<a token of the User> \
+ASTRAL_LIVE_NODE_TOKEN=<the node's own token> \
+npx vitest run test/live.test.ts
+```
+
+The node must hold the User key, and its apphost HTTP listener (`bind_http` in
+`apphost.yaml`) must be on, since that serves the `/.ws` endpoint. It
+
+1. reads the SwarmState: `user.swarm_status` for the members, then every entry
+   of `/swarmstate` (`vfs.ls`, `objects.load`), decoding a membership contract
+   and a join request;
+2. registers an app (`Apphost.register`), asks for
+   `mod.objects.read_object_action` (`Apphost.requestContract`) while the User
+   approves with `user.answer_request?as=user`, and checks the signed contract
+   that comes back;
+3. lists the requests (`user.swarm_requests?all=true`) and the stored contracts
+   and finds the request and the contract of step 2.
+
+The client has no binding for `user.swarm_requests`, `user.answer_request`,
+`vfs.ls` or `objects.load`, so those go through raw `Host.call`.
 
 ## License
 

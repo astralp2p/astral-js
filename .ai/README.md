@@ -155,8 +155,9 @@ signing/exchange choreography before being treated as frozen.
 
 ## Deferred / caveats
 
-- Verified against astrald **0254e00c**, astral-docs **69e02c5f** and astral-go
-  **7d6b9d6c**, at unit level only (no live daemon test).
+- Verified against astrald **0254e00c + astral-go 95921c24 (astrald PR #836)**
+  and astral-docs **69e02c5f**, on 2026-12-18: unit tests, and the live check
+  `test/live.test.ts` (see the README, "Verified against").
 - Deferred: native IPC (binary unix/tcp) transport, `objects.read` (raw
   unframed bytes — not representable over JSON), the advanced protocol ops
   (`dir.apply_filters`/`alias_map`, `tree.mount`,

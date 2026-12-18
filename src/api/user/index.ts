@@ -60,9 +60,10 @@ export type SignedExpulsion = AstralObject;
 
 /**
  * A signed authorization contract (`mod.auth.signed_contract`) as a
- * pass-through {@link AstralObject}. Its `value` carries the embedded contract
- * body (`Issuer`, `Subject`, `Clauses`, `ExpiresAt`, `RequestID`) plus its
- * signatures; the nested shapes are intentionally left untyped.
+ * pass-through {@link AstralObject}. Its `value` is `{ Contract, IssuerSig,
+ * SubjectSig }`, the body under `Contract` (`Issuer`, `Subject`, `Clauses`,
+ * `ExpiresAt`, `RequestID`) beside the signatures; the nested shapes are
+ * intentionally left untyped.
  */
 export type SignedContract = AstralObject;
 

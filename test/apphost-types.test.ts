@@ -8,7 +8,7 @@ import { discoveryClause } from '../src/api/services/index.js';
 import { GUEST, NODE, recordingTransport } from './helpers/recording-transport.js';
 
 // Golden JSON printed by json.Marshal through the astral-go codec at main
-// 7d6b9d6c (api/apphost RegisterRequest, api/auth Clause, api/sys
+// 95921c24 (api/apphost RegisterRequest, api/auth Clause, api/sys
 // RegisterManagerRequest). Go writes a nil Vfs or Evaluator as null; astral-js
 // leaves an unset field out, which the node reads as null, so the comparison
 // fills the absent fields with null.

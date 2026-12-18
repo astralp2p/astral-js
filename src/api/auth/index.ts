@@ -60,8 +60,10 @@ export type Contract = AstralObject;
  *
  * Structurally an {@link AstralObject}: `type` is `'mod.auth.signed_contract'`
  * and `value` is the JSON the Go `auth.SignedContract` marshals to — the
- * embedded contract fields plus `IssuerSig` / `SubjectSig` (`crypto.Signature`
- * envelopes, either possibly absent before signing completes). Passed through
+ * contract under `Contract` (`Issuer`, `Subject`, `Clauses`, `ExpiresAt`,
+ * `RequestID`; the embedded `*Contract` is not flattened) beside `IssuerSig` /
+ * `SubjectSig` (`crypto.Signature` envelopes, `null` before signing completes;
+ * read from a live node, astrald 0254e00c + astral-go 95921c24). Passed through
  * unschematized (Go `api/auth/signed_contract.go`).
  */
 export type SignedContract = AstralObject;

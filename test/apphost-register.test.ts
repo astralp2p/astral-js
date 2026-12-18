@@ -87,7 +87,7 @@ describe('Apphost.register', () => {
     expect(closes()).toBe(1);
   });
 
-  // astral-go 7d6b9d6c json.Marshal of an apphost.RegisterRequest with an
+  // astral-go 95921c24 json.Marshal of an apphost.RegisterRequest with an
   // empty Name. Go writes a nil Vfs or Evaluator as null and
   // sorts the keys; astral-js leaves an unset field out, which the node reads
   // as null, so the comparison fills the absent fields with null and sorts.

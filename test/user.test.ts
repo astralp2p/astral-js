@@ -19,14 +19,50 @@ function userOn(transport: Transport): User {
 }
 
 describe('User.adopt', () => {
-  it('sends the node as identity', async () => {
+  it('sends the node as node, not identity', async () => {
     const signed: AstralObject = { type: 'mod.auth.signed_contract', value: {} };
-    const { transport, routed } = recordingTransport([signed]);
+    const { transport, routed, streamed } = recordingTransport([signed]);
 
     const contract = await userOn(transport).adopt(PEER);
 
-    expect(routed[0]!.Query).toBe(`user.adopt?identity=${PEER}`);
+    expect(routed[0]!.Query).toBe(`user.adopt?node=${PEER}`);
+    expect(streamed).toEqual([]);
     expect(contract).toEqual(signed);
+  });
+
+  it('sends the powers as a comma list', async () => {
+    const signed: AstralObject = { type: 'mod.auth.signed_contract', value: {} };
+    const { transport, routed } = recordingTransport([signed]);
+    const user = userOn(transport);
+
+    await user.adopt('laptop', { powers: ['manage_user_data'] });
+    await user.adopt(PEER, { powers: ['manage_swarm', 'manage_user_data'] });
+    await user.adopt(PEER, { powers: [] });
+
+    expect(routed.map((r) => r.Query)).toEqual([
+      'user.adopt?node=laptop&powers=manage_user_data',
+      `user.adopt?node=${PEER}&powers=manage_swarm%2Cmanage_user_data`,
+      `user.adopt?node=${PEER}`,
+    ]);
+  });
+
+  it('refuses a power that is no power or is named twice, routing nothing', async () => {
+    const { transport, routed } = recordingTransport([]);
+    const user = userOn(transport);
+
+    await expect(user.adopt(PEER, { powers: ['member'] as never })).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    await expect(
+      user.adopt(PEER, { powers: ['manage_swarm', 'manage_swarm'] }),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(routed).toEqual([]);
+  });
+
+  it('surfaces a refusal as a RemoteError', async () => {
+    const { transport } = recordingTransport([{ type: 'error_message', value: 'not permitted' }]);
+
+    await expect(userOn(transport).adopt(PEER)).rejects.toThrow(new RemoteError('not permitted'));
   });
 });
 
@@ -156,6 +192,29 @@ describe('User.join', () => {
     expect(routed[0]!.Query).toBe(`user.join?node=${PEER}`);
     expect(streamed).toEqual([]);
     expect(contract).toEqual(signed);
+  });
+
+  it('sends the powers as a comma list', async () => {
+    const signed: AstralObject = { type: 'mod.auth.signed_contract', value: {} };
+    const { transport, routed } = recordingTransport([signed]);
+    const user = userOn(transport);
+
+    await user.join(PEER, { powers: ['manage_user_data'] });
+    await user.join(PEER, { powers: ['manage_user_data', 'manage_swarm'] });
+
+    expect(routed.map((r) => r.Query)).toEqual([
+      `user.join?node=${PEER}&powers=manage_user_data`,
+      `user.join?node=${PEER}&powers=manage_user_data%2Cmanage_swarm`,
+    ]);
+  });
+
+  it('refuses a power named twice, routing nothing', async () => {
+    const { transport, routed } = recordingTransport([]);
+
+    await expect(
+      userOn(transport).join(PEER, { powers: ['manage_user_data', 'manage_user_data'] }),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(routed).toEqual([]);
   });
 
   it('sends an alias as node', async () => {

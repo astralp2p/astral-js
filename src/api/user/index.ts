@@ -1,61 +1,44 @@
-// api/user — the user protocol client (swarm membership, node contracts, expulsion).
-// Built on the apphost WebSocket client's query. Client-side ops: newNodeContract,
-// acceptMembership, acceptContract, expel; app-facing ops: info, adopt, swarmStatus;
-// setup ops: deriveIdentity, bootstrap, join. Populated by: dev/api-user,
-// dev/api-settings-app, dev/user-accept-contract, dev/user-bootstrap,
-// dev/confine-token-less-sessions, dev/node-manager-bootstrap.
+// api/user — the user protocol client (swarm membership, adoption, expulsion).
+// Built on the apphost WebSocket client's query. Ops: expel, info, adopt,
+// swarmStatus, deriveIdentity, bootstrap, join.
 
 /**
- * The `user` protocol client: the app-facing slice of a node's swarm-membership
- * ceremony — build an unsigned node contract, counter-sign a membership
- * contract, and expel a node from the swarm.
+ * The `user` protocol client: the app-facing slice of a node's swarm
+ * membership — read the node's state, adopt a node into the swarm, join a
+ * swarm, expel a node, and claim an unclaimed node.
  *
  * A thin, typed wrapper over a {@link Host} that speaks the `user.*` operations
- * exactly as the reference node serves them. Grounded in both reference
- * implementations, cross-checked with the protocol spec:
- *   - Go client: `api/user/client/{new_node_contract,accept_membership,accept_contract,expel}.go`
- *     (method names + arg keys + channel flow).
- *   - Go object types: `api/user/{contract,expulsion}.go`, `api/auth/contract.go`,
- *     `api/crypto/signature.go` (the wire type tags below).
- *   - astrald server ops: `mod/user/src/op_{new_node_contract,accept_membership,
- *     accept_contract,expel}.go` (query-arg vs streamed-object flow, reject
- *     codes, live-node preconditions).
- *   - Spec: `astral-docs .../protocols/user/ops/user.{new_node_contract,
- *     accept_membership,expel}.md`.
+ * as the protocol spec serves them (`.ai/system/protocols/user/ops/user.{expel,
+ * info,adopt,swarm_status,derive_identity,bootstrap,join}.md`, and
+ * `.../types/mod.user.{info,derive_identity_result,bootstrap_result}.md`).
  *
- * Ten operations live here: the four CLIENT-driven ceremony ops
- * ({@link User.newNodeContract}, {@link User.acceptMembership},
- * {@link User.acceptContract}, {@link User.expel}), the three app-facing
- * status/management ops ({@link User.info}, {@link User.adopt},
- * {@link User.swarmStatus}), and the three setup ops of an unclaimed node
- * ({@link User.deriveIdentity}, {@link User.bootstrap}, {@link User.join}),
- * grounded in the protocol spec
- * (`astral-docs .../protocols/user/ops/user.{info,adopt,swarm_status,derive_identity,bootstrap,join}.md`,
- * `.../protocols/user/types/mod.user.{derive_identity_result,bootstrap_result}.md`),
- * the astrald server ops
- * (`mod/user/src/op_{info,adopt,swarm_status,derive_identity,bootstrap,join}.go`),
- * and the Go client (`api/user/client/{derive_identity,bootstrap,join}.go`,
- * `api/user/{derive_identity_result,bootstrap_result}.go`). The
- * remaining `user.*` op strings (`user.request_membership`,
- * `user.list_siblings`, `user.list_expelled`) are
- * server/handler-side or lack a client method in the reference SDK, and are
- * intentionally omitted.
+ * The membership ceremony of earlier astrald versions (`user.new_node_contract`,
+ * `user.accept_membership`, `user.accept_contract`) is gone: a node joins with
+ * {@link User.join}, or is adopted with {@link User.adopt}, and its Membership
+ * is a contract the swarm's issuer signs on an approval. The remaining
+ * `user.*` ops (`user.answer_request`, `user.swarm_requests`, `user.introduce`,
+ * `user.carry_join`, …) have no client method here and are intentionally
+ * omitted.
  *
  * SIGNED OBJECTS travel as their `{ Type, Object }` JSON envelopes and are
- * carried here as pass-through {@link AstralObject}s — the SDK does not impose a
- * schema on `mod.auth.contract`, `mod.crypto.signature`, or
- * `mod.user.signed_expulsion` (their nested `Permit` / `Bundle` shapes are not
- * fully typed). The {@link Contract}, {@link Signature}, and
- * {@link SignedExpulsion} aliases below name the expected type for readability;
- * each is exactly an {@link AstralObject}.
+ * carried here as pass-through {@link AstralObject}s — the SDK does not impose
+ * a schema on `mod.auth.signed_contract` or `mod.user.signed_expulsion`. The
+ * {@link SignedContract} and {@link SignedExpulsion} aliases below name the
+ * expected type for readability; each is exactly an {@link AstralObject}.
  *
  * @module api/user
  */
 
 import type { Host } from '../../apphost/host.js';
-import { Ops, BOOTSTRAP_RESULT_TYPE, DERIVE_IDENTITY_RESULT_TYPE, INFO_TYPE } from './consts.js';
+import {
+  Ops,
+  BOOTSTRAP_RESULT_TYPE,
+  DERIVE_IDENTITY_RESULT_TYPE,
+  INFO_TYPE,
+  type Power,
+} from './consts.js';
 import type { AstralObject } from '../../astral/object.js';
-import { ObjectTypes, eos, isAck, isError } from '../../astral/object.js';
+import { ObjectTypes, eos, isError } from '../../astral/object.js';
 import type { Identity } from '../../astral/identity.js';
 import { parseIdentity } from '../../astral/identity.js';
 import { ProtocolError, RemoteError, readErrorMessage } from '../../astral/errors.js';
@@ -65,23 +48,9 @@ export {
   DERIVE_IDENTITY_RESULT_TYPE,
   INFO_TYPE,
   NodeStates,
+  Powers,
 } from './consts.js';
-export type { NodeState } from './consts.js';
-
-/**
- * An unsigned authorization contract (`mod.auth.contract`) as a pass-through
- * {@link AstralObject}. Its `value` carries the Go `Contract`'s JSON shape
- * (`Issuer` / `Subject` / `Permits` / `ExpiresAt`); the nested `Permit` /
- * `Bundle` fields are intentionally left untyped.
- */
-export type Contract = AstralObject;
-
-/**
- * A signature (`mod.crypto.signature`) as a pass-through {@link AstralObject}.
- * Its `value` is the compact `<scheme>:<base64>` text the Go `Signature`
- * marshals to.
- */
-export type Signature = AstralObject;
+export type { NodeState, Power } from './consts.js';
 
 /**
  * A signed swarm ban (`mod.user.signed_expulsion`) as a pass-through
@@ -92,9 +61,9 @@ export type SignedExpulsion = AstralObject;
 
 /**
  * A signed authorization contract (`mod.auth.signed_contract`) as a
- * pass-through {@link AstralObject}. Its `value` carries the embedded
- * {@link Contract} body plus its signatures; the nested shapes are
- * intentionally left untyped.
+ * pass-through {@link AstralObject}. Its `value` carries the embedded contract
+ * body (`Issuer`, `Subject`, `Clauses`, `ExpiresAt`, `RequestID`) plus its
+ * signatures; the nested shapes are intentionally left untyped.
  */
 export type SignedContract = AstralObject;
 
@@ -182,6 +151,37 @@ export interface BootstrapOptions {
 
 /** Options for {@link User.deriveIdentity}: the options of {@link User.bootstrap}. */
 export type DeriveIdentityOptions = BootstrapOptions;
+
+/** Options for {@link User.adopt} and {@link User.join}. */
+export interface PowersOptions {
+  /**
+   * The powers given besides the Membership, sent as the `powers` argument, a
+   * comma list: `manage_swarm` (the swarm manager role) and `manage_user_data`
+   * (the swarm trusted member role). Absent or empty gives the Membership
+   * alone. Each word may appear once. A request for `manage_swarm` is approved
+   * by the user alone.
+   */
+  powers?: Power[];
+}
+
+/**
+ * The `powers` query argument of `opts`, or `undefined` when there are none.
+ *
+ * @throws {TypeError} On a word that is not a power, or a power twice; nothing
+ *   is routed then. The node refuses both with `invalid powers`.
+ */
+function powersArg(opts: PowersOptions): string | undefined {
+  const powers = opts.powers ?? [];
+  if (powers.length === 0) return undefined;
+  const seen = new Set<string>();
+  for (const w of powers as string[]) {
+    if ((w !== 'manage_swarm' && w !== 'manage_user_data') || seen.has(w)) {
+      throw new TypeError(`invalid powers: want manage_swarm or manage_user_data, each once: ${w}`);
+    }
+    seen.add(w);
+  }
+  return powers.join(',');
+}
 
 /** Read an optional string field of a reply value; absent or `null` reads as empty. */
 function optionalString(type: string, v: Record<string, unknown>, field: string): string {
@@ -324,9 +324,9 @@ async function wordsOp<T>(
  * const host = await connect('ws://127.0.0.1:8625', { token });
  * const user = new User(host);
  *
- * // Build an unsigned node contract for a user, then run the signing ceremony.
- * const contract = await user.newNodeContract('alice');       // mod.auth.contract
- * const subjectSig = await user.acceptMembership(contract, issuerSig); // mod.crypto.signature
+ * // Read the node's state, then bring a node into the swarm with a power.
+ * const info = await user.info();
+ * const membership = await user.adopt(node, { powers: ['manage_user_data'] });
  *
  * // Ban a node from the swarm (requires an active contract + issuer rights).
  * const ban = await user.expel('phone');                  // mod.user.signed_expulsion
@@ -341,165 +341,25 @@ export class User {
   }
 
   /**
-   * Build an unsigned node-binding {@link Contract} that grants swarm membership
-   * to the user identified by `alias`.
-   *
-   * Sends query `user.new_node_contract?user=<alias>` and decodes the node's
-   * single result — a `mod.auth.contract` object — returned verbatim as an
-   * {@link AstralObject}. The contract is neither signed nor stored by the node;
-   * the caller drives the signing ceremony (see {@link User.acceptMembership}).
-   *
-   * WIRE — arguments in the query string; the result is a single object. Note
-   * the Go client and the spec name the argument `user` (an alias or identity of
-   * the issuer), NOT `alias`: an empty/omitted value defaults to the node's own
-   * user, so passing the wrong key silently yields the default contract rather
-   * than one for the intended user.
-   *
-   * The node also accepts optional `node` (subject, defaulting to the local
-   * node) and `duration` (Go-style, defaulting to ~one year) args; only the
-   * issuer `user` is exposed here, matching the reference client's `NewContract`.
-   *
-   * Rejects with a {@link RemoteError} if the node streams an `error_message`
-   * (e.g. the issuer identity could not be resolved), and with a
-   * {@link ProtocolError} if the node accepts the query but returns no object.
-   *
-   * @param alias The issuer user's alias or identity string.
-   * @returns The unsigned `mod.auth.contract` {@link AstralObject}.
-   */
-  async newNodeContract(alias: string): Promise<Contract> {
-    const objs = await this.host.call(Ops.newNodeContract, { args: { user: alias } });
-    if (objs.length === 0) {
-      throw new ProtocolError('user.new_node_contract returned no contract');
-    }
-    return objs[0]!;
-  }
-
-  /**
-   * Counter-sign a membership `contract` as its subject and return the node's
-   * subject {@link Signature}.
-   *
-   * This is a bidirectional op with no query arguments. It opens the query
-   * `user.accept_membership`, *streams* the `contract` (`mod.auth.contract`)
-   * followed by the issuer's `issuerSig` (`mod.crypto.signature`), sends `eos` to
-   * end the input, then awaits the node's reply: a single `mod.crypto.signature`
-   * — the node's subject countersignature — which is returned verbatim as an
-   * {@link AstralObject}. Both inputs travel as streamed objects (not query
-   * args), so their full type/value round-trips intact, following the same
-   * send-then-read shape as `tree.set` (Go `Client.AcceptMembership`, server
-   * `OpAcceptMembership`).
-   *
-   * LIVE-NODE CAVEAT. The node rejects the query outright (reject code `2`,
-   * surfaced as a {@link QueryRejected} from {@link Host.query}) when it already
-   * holds an ACTIVE contract — a node accepts membership only once. It also
-   * streams an `error_message` (surfaced as a {@link RemoteError}) when contract
-   * validation fails: the subject must equal the node's identity, the contract
-   * must retain a minimum remaining validity, the invite policy must approve, and
-   * the issuer signature must verify. A node that already holds the issuer's ban
-   * on this subject self-refuses with `ErrExpelled`.
-   *
-   * Rejects with a {@link RemoteError} on a streamed `error_message`, and with a
-   * {@link ProtocolError} if the node replies with something other than the
-   * subject signature (or ends the stream without one).
-   *
-   * @param contract The membership contract to counter-sign (`mod.auth.contract`).
-   * @param issuerSig The issuer's signature over that contract (`mod.crypto.signature`).
-   * @returns The node's subject `mod.crypto.signature` {@link AstralObject}.
-   */
-  async acceptMembership(contract: Contract, issuerSig: Signature): Promise<Signature> {
-    const stream = await this.host.query(Ops.acceptMembership);
-    try {
-      // Both inputs stream as objects, contract first then the issuer signature,
-      // matching the server's two sequential Expect reads; eos ends the input.
-      stream.send(contract);
-      stream.send(issuerSig);
-      stream.send(eos());
-
-      for await (const o of stream) {
-        if (isError(o)) throw new RemoteError(readErrorMessage(o) ?? 'remote error');
-        // The first non-error object is the node's subject signature.
-        return o;
-      }
-      // The node closed/ended the stream without sending the subject signature.
-      throw new ProtocolError('user.accept_membership returned no subject signature');
-    } finally {
-      stream.close();
-    }
-  }
-
-  /**
-   * Activate a fully-signed node contract as this node's active contract.
-   *
-   * The local-setup / cold-card counterpart of {@link User.acceptMembership}:
-   * instead of running the signing ceremony, the caller supplies a `signed`
-   * contract already signed by BOTH the issuer and the subject, and the node
-   * validates, stores, and activates it. This is the setup-time replacement for
-   * a raw `tree.set` of the active-contract path (now a protected op). Before
-   * the claim the node's apphost gate decides who may call it: the default
-   * `gate.tokenless` and the `fresh` and `unclaimed` lists of `gate.states`
-   * leave it out, so a session reaches it there only where the node's config
-   * lists it.
-   *
-   * WIRE — a bidirectional op with no query arguments, following the same
-   * send-then-ack shape as `tree.set`: it opens `user.accept_contract`,
-   * *streams* the `signed` contract (`mod.auth.signed_contract`), sends `eos` to
-   * end the input, then awaits the node's single `ack`. Resolves once the node
-   * has acknowledged activation (Go `Client.AcceptContract`, server
-   * `OpAcceptContract`).
-   *
-   * LIVE-NODE CAVEAT. The node rejects the query outright (reject code `2`,
-   * surfaced as a {@link QueryRejected} from {@link Host.query}) when it ALREADY
-   * holds an active contract — claiming a node is a one-time transition. It also
-   * streams an `error_message` (surfaced as a {@link RemoteError}) when contract
-   * validation fails: the signatures must verify, the subject must equal the
-   * node, the contract must not be expired, and it must grant swarm membership.
-   *
-   * Rejects with a {@link RemoteError} on a streamed `error_message`, and with a
-   * {@link ProtocolError} if the node ends the stream without acknowledging.
-   *
-   * @param signed The fully-signed node contract to activate
-   *   (`mod.auth.signed_contract`).
-   */
-  async acceptContract(signed: SignedContract): Promise<void> {
-    const stream = await this.host.query(Ops.acceptContract);
-    try {
-      // The signed contract streams on the body (like tree.set's value); eos
-      // ends the input, then the node replies with a single ack.
-      stream.send(signed);
-      stream.send(eos());
-
-      for await (const o of stream) {
-        if (isError(o)) throw new RemoteError(readErrorMessage(o) ?? 'remote error');
-        if (isAck(o)) return;
-        throw new ProtocolError(`user.accept_contract expected an ack, got ${o.type}`);
-      }
-      // The node closed/ended the stream without acking.
-      throw new ProtocolError('user.accept_contract was not acknowledged');
-    } finally {
-      stream.close();
-    }
-  }
-
-  /**
    * Permanently ban `nodeID` from the swarm and return the signed
    * {@link SignedExpulsion} (the ban).
    *
    * Sends query `user.expel?identity=<nodeID>` and decodes the node's single
    * result — a `mod.user.signed_expulsion` object — returned verbatim as an
-   * {@link AstralObject}. The ban is identity-level and irreversible.
+   * {@link AstralObject}. The ban is identity-level and irreversible. Only the
+   * user holds `mod.user.expel_node_action`: a swarm manager does not expel.
    *
-   * WIRE — the node to expel is the `identity` query argument (the server op
-   * reads `Identity`, `op_expel.go`), NOT a streamed object; the result is a
-   * single object. Passing an {@link Identity} or its string form both fold to
-   * the same `identity=<id>` arg.
+   * WIRE — the node to expel is the `identity` query argument (a hex public
+   * key or a name the directory resolves), NOT a streamed object; the result is
+   * a single object. Passing an {@link Identity} or its string form both fold
+   * to the same `identity=<id>` arg.
    *
-   * LIVE-NODE CAVEAT. The node rejects the query (surfaced as a
-   * {@link QueryRejected} from {@link Host.query}) when it has no active contract
-   * (reject code `2`), when `nodeID` cannot be resolved to an identity (code
-   * `3`), or when the caller is not authorized for the expel action (code `4`) —
-   * in the reference node only the active contract's issuer is. On resolution or
-   * expulsion failure past the accept gate the node streams an `error_message`,
-   * surfaced as a {@link RemoteError}; an accepted query that yields no object
-   * rejects with a {@link ProtocolError}.
+   * REFUSALS arrive as an `error_message`, surfaced as a {@link RemoteError}:
+   * `origin not allowed: network`, `no active contract`, `unknown identity`,
+   * `zero identity`, `not permitted`, `cannot expel the swarm user`, or
+   * `no signing scheme available for key <user key>: ...` when this node holds
+   * no signing key of the user (file an expel request instead). An accepted
+   * query that yields no object rejects with a {@link ProtocolError}.
    *
    * @param nodeID The node to expel (an {@link Identity} or its string form).
    * @returns The `mod.user.signed_expulsion` {@link AstralObject}.
@@ -548,32 +408,37 @@ export class User {
   }
 
   /**
-   * Issue a swarm membership contract for the node `target` and return the
-   * signed result.
+   * Bring `node`, a node without an active contract, into the swarm of this
+   * node's user, through this node as its carrier, and return the Membership
+   * `node` now holds.
    *
-   * Sends `user.adopt?identity=<target>` and decodes the node's single result —
-   * a `mod.auth.signed_contract` object — returned verbatim as an
-   * {@link AstralObject}. After indexing, the node pushes the signed contract
-   * to the local swarm asynchronously and schedules a sync task for the new
-   * member; a resolved call means the contract is issued, not that the member
-   * is already synced.
+   * Sends `user.adopt?node=<node>[&powers=<list>]`. This node asks `node`, as
+   * itself, to run `user.join` through this node with the `powers` the caller
+   * names, and carries the join with `user.carry_join`. The reply is the
+   * `mod.auth.signed_contract` of the Membership, returned verbatim as an
+   * {@link AstralObject}. It carries the swarm member role and the highest role
+   * of `powers`. The caller must hold `mod.user.adopt_node_action`: the user
+   * does, and so does a holder of the swarm manager role, unless `powers` names
+   * `manage_swarm`, which only the user grants.
    *
-   * REJECT CODES (from the server source, `op_adopt.go` — the op's spec doc
-   * under-lists them): `2` — no active contract; `3` — `target` could not be
-   * resolved to an identity; `4` — the caller is not authorized for the adopt
-   * action (in the reference node only the active contract's issuer is). Each
-   * surfaces as a {@link QueryRejected} from {@link Host.query}, matching
-   * `user.expel`'s code meanings. On issuance, indexing, or storage failure
-   * past the accept gate the node streams an `error_message`, surfaced as a
-   * {@link RemoteError}; an accepted query that yields no object rejects with a
-   * {@link ProtocolError}.
+   * REFUSALS arrive as an `error_message`, surfaced as a {@link RemoteError}:
+   * `origin not allowed: network`, `no active contract`, `unknown identity`,
+   * `zero identity`, `cannot join self`, `not permitted`,
+   * `identity expelled from swarm`, `node is already a swarm member`,
+   * `invalid powers: ...`, `route not found`, or an error `user.join` answers
+   * on `node` (`node already claimed`, `request expired`, …). An accepted query
+   * that yields no object rejects with a {@link ProtocolError}.
    *
-   * @param target The node to adopt (an alias, an {@link Identity}, or its
-   *   string form).
+   * @param node The node to adopt (a hex public key, an alias, or an
+   *   {@link Identity}).
+   * @param opts {@link PowersOptions}: the powers to give besides the
+   *   Membership.
    * @returns The issued `mod.auth.signed_contract` {@link AstralObject}.
+   * @throws {TypeError} On a power that is not a power or is named twice;
+   *   nothing is routed then.
    */
-  async adopt(target: Identity | string): Promise<SignedContract> {
-    const objs = await this.host.call(Ops.adopt, { args: { identity: target } });
+  async adopt(node: Identity | string, opts: PowersOptions = {}): Promise<SignedContract> {
+    const objs = await this.host.call(Ops.adopt, { args: { node, powers: powersArg(opts) } });
     if (objs.length === 0) {
       throw new ProtocolError('user.adopt returned no signed contract');
     }
@@ -584,16 +449,16 @@ export class User {
    * List the nodes currently in the user's swarm.
    *
    * Sends `user.swarm_status` (no arguments); the node streams one
-   * swarm-member object per node holding an active SwarmAccess contract from
-   * the same user, terminated by `eos`. Each member's `value` is returned
+   * swarm-member object per node holding a Membership in force from the same
+   * user (this node included), terminated by `eos`. Each member's `value` is returned
    * shaped like {@link SwarmMemberValue} (`Identity` / `Alias` / `Linked`).
    *
    * WIRE — the member objects are tagged `mod.users.swarm_member` (plural
-   * `users`, unlike every other `mod.user.*` tag — confirmed in the Go
-   * `SwarmMember.ObjectType()`, `api/user/swarm_member.go`); the tag is not
-   * inspected here, so either form passes through. The node rejects the query
-   * (a {@link QueryRejected}) with code `2` when it has no active contract; an
-   * encoding failure streams an `error_message`, surfaced as a
+   * `users`, unlike every other `mod.user.*` tag); the tag is not inspected
+   * here, so either form passes through. The caller must hold
+   * `mod.user.see_swarm_action`. A node without an active contract answers
+   * `no active contract`, an unauthorized caller `not permitted`, and an
+   * encoding failure streams an `error_message`; each is surfaced as a
    * {@link RemoteError} by {@link Host.call}.
    *
    * @returns One {@link SwarmMemberValue} per swarm member.
@@ -628,15 +493,14 @@ export class User {
    * `passphrase` travels as the `passphrase` query argument, omitted when
    * empty. (Go `Client.DeriveIdentity`, server `OpDeriveIdentity`.)
    *
-   * LIVE-NODE CAVEAT. The node rejects the query (a {@link QueryRejected} from
-   * {@link Host.query}) without a code when its origin is not local. The
-   * node's gate admits `user.derive_identity` by default on an `unclaimed` and
-   * a `claimed` node from a session with a token, and refuses it on a `fresh`
-   * node and from a session without a token with a wire `denied` (a
-   * {@link Denied} from {@link Host.query}). Past the
-   * accept gate the node streams an `error_message`, surfaced as a
-   * {@link RemoteError}, when the words are not valid BIP-39 words, when the
-   * node runs without the `bip137sig` module, or when word generation fails.
+   * LIVE-NODE CAVEAT. The node's gate admits `user.derive_identity` by default
+   * on an `unclaimed` and a `claimed` node from a session with a token, and
+   * refuses it on a `fresh` node and from a session without a token with a wire
+   * `denied` (a {@link Denied} from {@link Host.query}). Past the gate the node
+   * streams an `error_message`, surfaced as a {@link RemoteError}, when the
+   * query's origin is not local (`origin not allowed: <origin>`), when the
+   * words are not valid BIP-39 words, when the node runs without the
+   * `bip137sig` module, or when word generation fails.
    * A reply other than a `mod.user.derive_identity_result`, or none, rejects
    * with a {@link ProtocolError}.
    *
@@ -675,19 +539,18 @@ export class User {
    * the node redacts in its logs; it is omitted when empty. (Go
    * `Client.Bootstrap`, server `OpBootstrap`.)
    *
-   * LIVE-NODE CAVEAT. The node rejects the query (a {@link QueryRejected} from
-   * {@link Host.query}) without a code when its origin is not local, with code
-   * `2` when the node already has an active contract, and with code `4` when
-   * the caller is neither the node nor the node's manager. The manager calls
-   * with its App token from `sys.register_manager`. The node's gate admits
-   * `user.bootstrap` by default on an `unclaimed` node from a session with a
-   * token, and refuses it on a `fresh` node and from a session without a token
-   * with a wire `denied` (a {@link Denied} from {@link Host.query}). Past the
-   * accept gate the node streams an `error_message`, surfaced as a
-   * {@link RemoteError}, when the words are not valid BIP-39 words, when the
-   * claim rule of `auth.sign_contract` refuses the user, when the node runs
-   * without the `bip137sig` module, when signing or storage fails, or when the
-   * access token cannot be issued (the node is then claimed). A reply other
+   * LIVE-NODE CAVEAT. The manager calls with its App token from
+   * `sys.register_manager`. The node's gate admits `user.bootstrap` by default
+   * on an `unclaimed` node from a session with a token, and refuses it on a
+   * `fresh` node and from a session without a token with a wire `denied` (a
+   * {@link Denied} from {@link Host.query}). Past the gate the node streams an
+   * `error_message`, surfaced as a {@link RemoteError}: `origin not allowed:
+   * <origin>` when the origin is not local, `node already claimed` when the node
+   * has an active contract, `not permitted` when the caller is neither the node
+   * nor the node's manager, and when the words are not valid BIP-39 words, when
+   * the node runs without the `bip137sig` module, when signing or storage
+   * fails, or when the access token cannot be issued (the node is then
+   * claimed). A reply other
    * than a `mod.user.bootstrap_result`, or none, rejects with a
    * {@link ProtocolError}.
    *
@@ -702,40 +565,39 @@ export class User {
   }
 
   /**
-   * Make this unclaimed node request membership from `node`, a node of a
-   * swarm, and return the membership contract this node now holds as its
-   * active contract.
+   * Make this unclaimed node join the swarm of `node`, a member of that swarm,
+   * and return the Membership this node now holds as its active contract.
    *
-   * Sends `user.join?node=<node>`. The node sends `user.request_membership` to
-   * `node` as itself; the swarm node's join policy decides the request and, on
-   * admission, sends a contract signed by its user to this node's
-   * `user.accept_membership`, which this node's invite policy decides. The
-   * reply is the signed contract — a `mod.auth.signed_contract` object —
-   * returned verbatim as an {@link AstralObject}. (Go `Client.Join`, server
-   * `OpJoin`.)
+   * Sends `user.join?node=<node>[&powers=<list>]`. `node` is the carrier: this
+   * node files a join request through it with `user.carry_join`, and the issuer
+   * of the swarm approves it or declines. The reply is the Membership, a
+   * `mod.auth.signed_contract` returned verbatim as an {@link AstralObject}. It
+   * carries the swarm member role and the highest role of `powers`.
    *
-   * REJECT CODES (each a {@link QueryRejected} from {@link Host.query}): none
-   * when the origin is not local; `2` — the node already has an active
-   * contract; `4` — the caller is neither the node nor the node's manager (a
-   * caller with no identity counts as the node; the manager calls with its
-   * App token); `3` — `node` does not resolve, resolves to the anonymous
-   * identity, or names this node. The node's gate admits `user.join` by
-   * default on an `unclaimed` node from a session with a token, and refuses it
-   * on a `fresh` node and from a session without a token with a wire `denied`
-   * (a {@link Denied}).
-   * Past the accept gate the node streams an `error_message`, surfaced as a
-   * {@link RemoteError}: `request declined` (the swarm node's join policy),
-   * `invitation declined` (this node's invite policy), `query rejected (2)`
-   * (the swarm node has no active contract), or another message when the swarm
-   * node cannot be reached or issuing, signing or storing fails. An accepted
-   * query that yields no object rejects with a {@link ProtocolError}.
+   * REFUSALS arrive as an `error_message`, surfaced as a {@link RemoteError}:
+   * `origin not allowed: <origin>`, `node already claimed`, `not permitted`
+   * (the caller is neither the node nor the node's manager; a caller with no
+   * identity counts as the node), `identity expelled from swarm`,
+   * `route not found`, `carrier shows no membership of its own`,
+   * `membership does not match the join`,
+   * `carrier ended the join without a membership`,
+   * `too many open join requests`, `request expired`, or another message when
+   * the carrier cannot be reached or signing, storing or claiming fails. The
+   * node's gate admits `user.join` by default on an `unclaimed` node from a
+   * session with a token, and refuses it on a `fresh` node and from a session
+   * without a token with a wire `denied` (a {@link Denied}). An accepted query
+   * that yields no object rejects with a {@link ProtocolError}.
    *
-   * @param node The swarm node to join: an alias, an {@link Identity}, or its
-   *   string form.
+   * @param node The carrier, a member of the swarm to join: a hex public key,
+   *   an alias, or an {@link Identity}.
+   * @param opts {@link PowersOptions}: the powers asked for besides the
+   *   Membership; the issuer approves them or declines.
    * @returns The `mod.auth.signed_contract` {@link AstralObject}.
+   * @throws {TypeError} On a power that is not a power or is named twice;
+   *   nothing is routed then.
    */
-  async join(node: Identity | string): Promise<SignedContract> {
-    const objs = await this.host.call(Ops.join, { args: { node } });
+  async join(node: Identity | string, opts: PowersOptions = {}): Promise<SignedContract> {
+    const objs = await this.host.call(Ops.join, { args: { node, powers: powersArg(opts) } });
     if (objs.length === 0) {
       throw new ProtocolError('user.join returned no signed contract');
     }

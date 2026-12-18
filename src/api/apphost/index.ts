@@ -39,7 +39,7 @@ import type { AstralObject } from '../../astral/object.js';
 import { isAck, isError, obj } from '../../astral/object.js';
 import type { QueryArgs } from '../../astral/encoding.js';
 import { ProtocolError, RemoteError, readErrorMessage } from '../../astral/errors.js';
-import { toPermit, type PermitInput, type PermitValue } from '../auth/types.js';
+import { toClause, type ClauseInput, type ClauseValue } from '../auth/types.js';
 import { Ops, Types } from './consts.js';
 import {
   durationNs,
@@ -68,7 +68,7 @@ export interface RegisterOptions {
   /**
    * The permits the new identity asks to hold as node-local grants, sent as
    * `GrantPermits`, e.g. `['mod.auth.see_objects_action']`. A string is an
-   * action without constraints; a {@link PermitValue} carries its constraints.
+   * action without constraints; a {@link ClauseValue} carries its constraints.
    * A grant is revocable and worthless off this node.
    *
    * Asking is not receiving. The node's app-register policy decides what the
@@ -76,13 +76,13 @@ export interface RegisterOptions {
    * not from the reply, which carries a token and no statement of what was
    * granted.
    */
-  permits?: PermitInput[];
+  permits?: ClauseInput[];
   /**
    * The permits the new identity asks to hold in a signed node→app contract,
    * sent as `ContractPermits`. A contract is portable evidence another node
    * verifies, and cannot be revoked.
    */
-  contractPermits?: PermitInput[];
+  contractPermits?: ClauseInput[];
   /**
    * Whether the node creates the VFS of the new identity, sent as `Vfs`.
    * Absent: not sent, and the node creates it. `false` registers the app
@@ -165,8 +165,8 @@ export class Apphost {
    *
    * REFUSAL PATHS. A policy refusal arrives after accept as a
    * {@link RemoteError} "registration declined". A query from a network origin
-   * gets an `error_message`, a {@link RemoteError}. An invalid permit gets a
-   * {@link RemoteError} whose message starts with "invalid permit". The node's
+   * gets an `error_message`, a {@link RemoteError}. An invalid clause gets a
+   * {@link RemoteError} whose message starts with "invalid clause". The node's
    * gate answers a wire `denied`, a {@link Denied}, where it does not admit the
    * op: by default on a `fresh` node, which appoints a manager first with
    * `sys.register_manager` (`Sys.registerManager` at `astral-js/api/sys`).
@@ -198,7 +198,7 @@ export class Apphost {
    * effect.
    *
    * Refusals arrive as a {@link RemoteError}: "not permitted", or
-   * "invalid permit: <action>: <reason>".
+   * "invalid clause: <action>: <reason>".
    *
    * @param identity The identity that receives the grants (66-hex; aliases are
    *   not accepted).
@@ -210,7 +210,7 @@ export class Apphost {
    */
   async grant(
     identity: Identity | string,
-    permits: PermitInput[],
+    permits: ClauseInput[],
     opts: DurationOptions = {},
   ): Promise<void> {
     const id = parseIdentity(identity);
@@ -218,7 +218,7 @@ export class Apphost {
     const request = obj(Types.grantRequest, {
       Identity: id,
       Duration: durationNs(opts.durationMs ?? 0),
-      Permits: toPermits(permits),
+      Permits: toClauses(permits),
     });
     await this.sendForAck(Ops.grant, request);
   }
@@ -237,7 +237,7 @@ export class Apphost {
    * with its constraints and the requested expiry.
    *
    * Refusals arrive as a {@link RemoteError}: "grant declined" from the policy,
-   * or "invalid permit: <action>: <reason>", which the node answers before it
+   * or "invalid clause: <action>: <reason>", which the node answers before it
    * asks the policy.
    *
    * @param permits The permits to ask for; at least one.
@@ -247,9 +247,9 @@ export class Apphost {
    *   then.
    * @throws {RangeError} On a negative or fractional duration.
    */
-  async requestGrant(permits: PermitInput[], opts: DurationOptions = {}): Promise<void> {
+  async requestGrant(permits: ClauseInput[], opts: DurationOptions = {}): Promise<void> {
     const request = obj(Types.requestGrantRequest, {
-      Permits: toPermits(permits),
+      Permits: toClauses(permits),
       Duration: durationNs(opts.durationMs ?? 0),
     });
     await this.sendForAck(Ops.requestGrant, request);
@@ -363,8 +363,8 @@ export class Apphost {
 function registerFields(opts: RegisterOptions): RegisterRequestValue {
   const value: RegisterRequestValue = {
     Name: opts.name ?? '',
-    GrantPermits: (opts.permits ?? []).map(toPermit),
-    ContractPermits: (opts.contractPermits ?? []).map(toPermit),
+    GrantPermits: (opts.permits ?? []).map(toClause),
+    ContractPermits: (opts.contractPermits ?? []).map(toClause),
   };
   if (opts.vfs !== undefined) value.Vfs = checkBool('vfs', opts.vfs);
   if (opts.evaluator !== undefined) value.Evaluator = checkBool('evaluator', opts.evaluator);
@@ -378,7 +378,7 @@ function checkBool(name: string, v: unknown): boolean {
 }
 
 /** Check a non-empty permit list. */
-function toPermits(permits: PermitInput[]): PermitValue[] {
+function toClauses(permits: ClauseInput[]): ClauseValue[] {
   if (permits.length === 0) throw new TypeError('no permits');
-  return permits.map(toPermit);
+  return permits.map(toClause);
 }

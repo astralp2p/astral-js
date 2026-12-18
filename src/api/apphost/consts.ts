@@ -20,12 +20,12 @@ export const Types = {
 
 /**
  * The `error_message` texts of the apphost refusals, surfaced as the message of
- * a `RemoteError`. A message refusing an invalid permit starts with
- * `invalid permit: <action>:` and continues with the reason.
+ * a `RemoteError`. A message refusing an invalid clause starts with
+ * `invalid clause: <action>:` and continues with the reason.
  */
 export const Refusals = {
   registrationDeclined: 'registration declined',
   grantDeclined: 'grant declined',
   notPermitted: 'not permitted',
-  invalidPermit: 'invalid permit',
+  invalidClause: 'invalid clause',
 } as const;

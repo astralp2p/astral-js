@@ -6,7 +6,7 @@
 import type { AstralObject } from '../../astral/object.js';
 import type { Identity } from '../../astral/identity.js';
 import { ProtocolError } from '../../astral/errors.js';
-import { toPermit, type PermitValue } from '../auth/types.js';
+import { toClause, type ClauseValue } from '../auth/types.js';
 import { Ops, Types } from './consts.js';
 
 /**
@@ -27,7 +27,7 @@ export interface GrantValue {
   /** The grant's number on this node; names the grant to `apphost.revoke`. */
   ID: number;
   /** The recorded permit, with its constraints as written. */
-  Permit: PermitValue;
+  Permit: ClauseValue;
   /** The instant the grant lapses (RFC 3339 string); `null` until revoked. */
   ExpiresAt: string | null;
 }
@@ -37,9 +37,9 @@ export interface RegisterRequestValue {
   /** The name the app gives itself; the node does not verify it. */
   Name: string;
   /** The permits the app asks to hold as node-local grants. */
-  GrantPermits: PermitValue[];
+  GrantPermits: ClauseValue[];
   /** The permits the app asks to hold in a signed node→app contract. */
-  ContractPermits: PermitValue[];
+  ContractPermits: ClauseValue[];
   /**
    * `true` asks the node to create the VFS of the new identity, `false`
    * registers the app without one. Absent or `null` means `true`.
@@ -60,7 +60,7 @@ export interface GrantRequestValue {
   /** The lifetime of each grant in nanoseconds; `0` lasts until revoked. */
   Duration: number;
   /** The permits to write. */
-  Permits: PermitValue[];
+  Permits: ClauseValue[];
 }
 
 /**
@@ -69,7 +69,7 @@ export interface GrantRequestValue {
  */
 export interface RequestGrantRequestValue {
   /** The permits the session asks to hold as node-local grants. */
-  Permits: PermitValue[];
+  Permits: ClauseValue[];
   /** The lifetime asked for each grant in nanoseconds; `0` lasts until revoked. */
   Duration: number;
 }
@@ -116,9 +116,9 @@ export function parseGrant(o: AstralObject): GrantValue {
   if (!Number.isSafeInteger(v.ID) || (v.ID as number) < 0) {
     throw fail(`grant ID is not a non-negative safe integer: ${String(v.ID)}`);
   }
-  let permit: PermitValue;
+  let permit: ClauseValue;
   try {
-    permit = toPermit(v.Permit as PermitValue);
+    permit = toClause(v.Permit as ClauseValue);
   } catch (err) {
     throw fail(`grant ${v.ID}: ${(err as Error).message}`);
   }

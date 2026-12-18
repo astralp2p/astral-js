@@ -67,7 +67,7 @@ export interface RemovedValue {
 /**
  * One event of a discovery stream. `open` is set on an update of a tagged
  * stream: the provider's visibility. `not_granted` lists the requested
- * services the caller holds no discovery permit for, and comes first.
+ * services the caller does not hold the discovery action for, and comes first.
  */
 export type DiscoveryEvent =
   | { kind: 'update'; update: ServiceUpdateValue; open?: boolean }

@@ -23,7 +23,7 @@
 import type { Host } from '../../apphost/host.js';
 import { isError, obj } from '../../astral/object.js';
 import { ProtocolError, RemoteError, readErrorMessage } from '../../astral/errors.js';
-import { toPermit } from '../auth/types.js';
+import { toClause } from '../auth/types.js';
 import type { RegisterOptions } from '../apphost/index.js';
 import { durationNs, type AccessTokenValue } from '../apphost/types.js';
 import { Ops, Types, type PolicyName } from './consts.js';
@@ -107,7 +107,7 @@ export class Sys {
    * contract, or has held one before) answers a {@link RemoteError} "node is not fresh"
    * ({@link Refusals}.notFresh). The node checks the request first: an invalid
    * permit gets a {@link RemoteError} whose message starts with
-   * "invalid permit"; an unknown or repeated policy, a binding without an
+   * "invalid clause"; an unknown or repeated policy, a binding without an
    * operation, a timeout above 10 minutes, or a `user` policy on a node without
    * the `user` module gets a {@link RemoteError} naming the policy. A query
    * from a network origin gets an `error_message`, a {@link RemoteError}. The
@@ -126,8 +126,8 @@ export class Sys {
   async registerManager(opts: RegisterManagerOptions = {}): Promise<AccessTokenValue> {
     const value: RegisterManagerRequestValue = {
       Name: opts.name ?? '',
-      GrantPermits: (opts.permits ?? []).map(toPermit),
-      ContractPermits: (opts.contractPermits ?? []).map(toPermit),
+      GrantPermits: (opts.permits ?? []).map(toClause),
+      ContractPermits: (opts.contractPermits ?? []).map(toClause),
       Policies: (opts.policies ?? []).map((b): PolicyBindingValue => ({
         Policy: b.policy,
         Operation: b.operation,

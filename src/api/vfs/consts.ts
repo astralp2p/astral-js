@@ -22,6 +22,7 @@ export const Ops = {
   move: 'vfs.move',
   remove: 'vfs.remove',
   touch: 'vfs.touch',
+  chtimes: 'vfs.chtimes',
   /**
    * The default op of a VFS evaluator. An app serves it for its own VFS and
    * the node for the node's VFS; the {@link Vfs} client does not call it.

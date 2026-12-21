@@ -1,6 +1,7 @@
 // api/vfs — the vfs protocol client (named VFSes: folders and files of an identity).
 // Built on the apphost WebSocket client's query. Ops: volumes, create, setQuota,
-// setIdentityQuota, setEvaluator, ls, stat, statfs, write, mkdir, move, remove, touch.
+// setIdentityQuota, setEvaluator, ls, stat, statfs, write, mkdir, move, remove, touch,
+// chtimes.
 
 /**
  * The `vfs` protocol client: read and change the VFSes of the node.
@@ -119,15 +120,6 @@ export interface SetEvaluatorOptions extends NameOptions {
 export interface RemoveOptions extends VfsOptions {
   /** Remove a folder with everything below it, sent as `recursive`. Absent: `false`. */
   recursive?: boolean;
-}
-
-/** Options for {@link Vfs.touch}. */
-export interface TouchOptions extends VfsOptions {
-  /**
-   * The new modification time, sent as `time`: a `Date`, or an RFC 3339
-   * string sent as given. Absent: the node's time.
-   */
-  time?: Date | string;
 }
 
 /**
@@ -350,16 +342,31 @@ export class Vfs {
   }
 
   /**
-   * Set the modification time of the entry at `path`, and answer the entry.
-   * An absent `time` is the node's time. The root cannot be touched.
+   * Set the modification time of the entry at `path` to the node's time, and
+   * answer the entry. `vfs.touch` takes no time; {@link Vfs.chtimes} sets one
+   * the caller chooses. The root cannot be touched.
    *
+   * @throws {TypeError} On an invalid `name`; nothing is routed then.
+   */
+  async touch(path: string, opts: VfsOptions = {}): Promise<EntryValue> {
+    return this.one<EntryValue>(Ops.touch, { ...targetArgs(opts), path }, Types.entry);
+  }
+
+  /**
+   * Set the modification time of the entry at `path` to exactly `time`, and
+   * answer the entry. Only `ModTime` changes: an entry has no access time, and
+   * it keeps its `CreationTime`. The root cannot be changed. A time before the
+   * Unix epoch, or outside the range the `time` type encodes, is answered
+   * `invalid time`.
+   *
+   * @param time The new modification time: a `Date`, sent as RFC 3339, or an
+   *   RFC 3339 string, sent as given.
    * @throws {TypeError} On an invalid `name` or an invalid `Date`; nothing is
    *   routed then.
    */
-  async touch(path: string, opts: TouchOptions = {}): Promise<EntryValue> {
-    const args: QueryArgs = { ...targetArgs(opts), path };
-    if (opts.time !== undefined) args.time = timeArg(opts.time);
-    return this.one<EntryValue>(Ops.touch, args, Types.entry);
+  async chtimes(path: string, time: Date | string, opts: VfsOptions = {}): Promise<EntryValue> {
+    const args: QueryArgs = { ...targetArgs(opts), path, time: timeArg(time) };
+    return this.one<EntryValue>(Ops.chtimes, args, Types.entry);
   }
 
   /** Route `op` with `args` and require a single `ack`. */

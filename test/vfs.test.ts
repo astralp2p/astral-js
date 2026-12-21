@@ -87,6 +87,7 @@ describe('vfs consts', () => {
       move: 'vfs.move',
       remove: 'vfs.remove',
       touch: 'vfs.touch',
+      chtimes: 'vfs.chtimes',
       authorize: 'vfs.authorize',
     });
   });
@@ -338,10 +339,17 @@ const NAMED: Array<
   ],
   [
     'touch',
-    (c, n) => c.touch('/a.txt', { ...n, time: new Date('2026-01-01T00:00:00Z') }),
+    (c, n) => c.touch('/a.txt', n),
     [ENTRY_REPLY],
-    'vfs.touch?path=%2Fa.txt&time=2026-01-01T00%3A00%3A00.000Z',
-    'vfs.touch?name=photos&path=%2Fa.txt&time=2026-01-01T00%3A00%3A00.000Z',
+    'vfs.touch?path=%2Fa.txt',
+    'vfs.touch?name=photos&path=%2Fa.txt',
+  ],
+  [
+    'chtimes',
+    (c, n) => c.chtimes('/a.txt', new Date('2026-01-01T00:00:00Z'), n),
+    [ENTRY_REPLY],
+    'vfs.chtimes?path=%2Fa.txt&time=2026-01-01T00%3A00%3A00.000Z',
+    'vfs.chtimes?name=photos&path=%2Fa.txt&time=2026-01-01T00%3A00%3A00.000Z',
   ],
 ];
 
@@ -393,12 +401,11 @@ describe('Vfs query arguments', () => {
     expect(routed[0]!.Query).toBe('vfs.ls');
   });
 
-  it('sends no limit, evaluator, recursive or time it is not given', async () => {
+  it('sends no limit, evaluator or recursive it is not given', async () => {
     const calls: Array<[(c: Vfs) => Promise<unknown>, AstralObject[], string]> = [
       [(c) => c.setQuota(V), [ACK], `vfs.set_quota?vfs=${V}`],
       [(c) => c.setEvaluator(V), [ACK], `vfs.set_evaluator?vfs=${V}`],
       [(c) => c.remove('/a.txt'), [ACK], 'vfs.remove?path=%2Fa.txt'],
-      [(c) => c.touch('/a.txt'), [ENTRY_REPLY], 'vfs.touch?path=%2Fa.txt'],
     ];
     for (const [call, replies, query] of calls) {
       const { transport, routed } = recordingTransport(replies);
@@ -407,12 +414,22 @@ describe('Vfs query arguments', () => {
     }
   });
 
-  it('sends a touch time string as given', async () => {
+  it('sends a chtimes time string as given, after vfs, name and path', async () => {
     const { transport, routed } = recordingTransport([ENTRY_REPLY]);
 
-    await vfsOn(transport).touch('/a.txt', { time: '2026-01-01T00:00:00Z' });
+    await vfsOn(transport).chtimes('/a.txt', '2026-01-01T00:00:00Z', { vfs: W, name: 'photos' });
 
-    expect(routed[0]!.Query).toBe('vfs.touch?path=%2Fa.txt&time=2026-01-01T00%3A00%3A00Z');
+    expect(routed[0]!.Query).toBe(
+      `vfs.chtimes?vfs=${W}&name=photos&path=%2Fa.txt&time=2026-01-01T00%3A00%3A00Z`,
+    );
+  });
+
+  it('sends no time with touch, even when one is passed', async () => {
+    const { transport, routed } = recordingTransport([ENTRY_REPLY]);
+
+    await vfsOn(transport).touch('/a.txt', { time: new Date() } as never);
+
+    expect(routed[0]!.Query).toBe('vfs.touch?path=%2Fa.txt');
   });
 
   it('sends a uint64 limit above 2^53 as a bigint', async () => {
@@ -442,7 +459,8 @@ describe('Vfs query arguments', () => {
     const vfs = vfsOn(transport);
 
     await expect(vfs.remove('/a', { recursive: 'yes' as never })).rejects.toThrow(TypeError);
-    await expect(vfs.touch('/a', { time: new Date(NaN) })).rejects.toThrow(TypeError);
+    await expect(vfs.chtimes('/a', new Date(NaN))).rejects.toThrow(TypeError);
+    await expect(vfs.chtimes('/a', 0 as never)).rejects.toThrow(TypeError);
     expect(routed).toHaveLength(0);
   });
 });
@@ -492,6 +510,7 @@ describe('Vfs answers', () => {
     expect(await vfs([ENTRY_REPLY]).stat('/a.txt')).toEqual(ENTRY);
     expect(await vfs([ENTRY_REPLY]).move('/a.txt', '/b.txt')).toEqual(ENTRY);
     expect(await vfs([ENTRY_REPLY]).touch('/a.txt')).toEqual(ENTRY);
+    expect(await vfs([ENTRY_REPLY]).chtimes('/a.txt', '2026-01-01T00:00:00Z')).toEqual(ENTRY);
     expect(await vfs([INFO_REPLY]).statfs()).toEqual(INFO);
   });
 
@@ -506,6 +525,9 @@ describe('Vfs answers', () => {
       new RemoteError('no such vfs'),
     );
     await expect(refuse(Refusals.folderNotEmpty).remove('/notes')).rejects.toThrow(RemoteError);
+    await expect(
+      refuse(Refusals.invalidTime).chtimes('/a', '1960-01-01T00:00:00Z'),
+    ).rejects.toThrow(new RemoteError('invalid time'));
     await expect(refuse(Refusals.notPermitted).volumes()).rejects.toThrow(RemoteError);
   });
 

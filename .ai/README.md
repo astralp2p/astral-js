@@ -151,8 +151,10 @@ same `Session` / `Transport` seam.
   and nothing is routed): `ls(path?)→EntryValue[]`, `stat(path)→EntryValue`,
   `statfs()→InfoValue`, `write(path, content)→EntryValue`, `mkdir(path)`,
   `move(from, to)→EntryValue`, `remove(path, {recursive?})`,
-  `touch(path, {time?})→EntryValue`; administration takes `vfs` as its first
-  argument: `create(vfs, {name?})`, `setQuota(vfs, {name?, bytes?, inodes?})`,
+  `touch(path)→EntryValue` (the node's time), `chtimes(path, time)→EntryValue`
+  (exactly `time`, a `Date` or an RFC 3339 string); administration takes `vfs`
+  as its first argument: `create(vfs, {name?})`,
+  `setQuota(vfs, {name?, bytes?, inodes?})`,
   `setEvaluator(vfs, {name?, endpoint?})`, and
   `setIdentityQuota(vfs, {bytes?, inodes?})` (`vfs.set_identity_quota`, the
   identity's cap over all its VFSes, no `name`); `volumes()→InfoValue[]` takes

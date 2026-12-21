@@ -44,6 +44,16 @@ export interface Session {
   readonly guestID: Identity | null;
   /** Send an object to the host. */
   send(o: AstralObject): void;
+  /**
+   * Send `text` as one raw text frame: no JSON envelope and no terminator are
+   * added. Optional: a transport that cannot carry raw text leaves it out.
+   *
+   * Once the node accepts a query it relays the bytes of the guest's frames to
+   * the responder unchanged, so this carries an input the responder reads in a
+   * format other than JSON, chosen with the query's `in` argument. The text
+   * encoding of a `blob`, which JSON cannot carry, is the case in point.
+   */
+  sendText?(text: string): void;
   /** Receive the next object from the host, or `null` once the connection closes. */
   recv(): Promise<AstralObject | null>;
   /** Close the connection. Idempotent. */
@@ -99,6 +109,10 @@ export class JsonWsSession implements Session {
 
   send(o: AstralObject): void {
     this.rawSend(wrap(o));
+  }
+
+  sendText(text: string): void {
+    this.ws.send(text);
   }
 
   recv(): Promise<AstralObject | null> {

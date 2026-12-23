@@ -8,12 +8,9 @@ import { discoveryClause } from '../src/api/services/index.js';
 import { GUEST, NODE, recordingTransport } from './helpers/recording-transport.js';
 
 // Golden JSON printed by json.Marshal through the astral-go codec at main
-// 95921c24 (api/apphost RegisterRequest, api/auth Clause, api/sys
-// RegisterManagerRequest). Go writes a nil Vfs or Evaluator as null; astral-js
-// leaves an unset field out, which the node reads as null, so the comparison
-// fills the absent fields with null.
-const GO_REGISTER_REQUEST = '{"Evaluator":null,"Name":"smoke","Vfs":null}';
-const GO_REGISTER_REQUEST_NO_VFS = '{"Evaluator":null,"Name":"x","Vfs":false}';
+// 95921c24 (api/auth Clause, api/sys RegisterManagerRequest) and 9642644f
+// (api/apphost RegisterRequest).
+const GO_REGISTER_REQUEST = '{"Icon":"aWNvbg==","Name":"smoke"}';
 const GO_CLAUSE_PLAIN =
   '{"Constraints":null,"Delegation":0,"Type":"mod.objects.read_object_action"}';
 const GO_CLAUSE_SCOPED =
@@ -31,9 +28,6 @@ const TOKEN: AstralObject = {
 };
 const CONTRACT: AstralObject = { type: 'mod.auth.signed_contract', value: {} };
 
-/** A register_request value as astral-go writes it: an absent Vfs or Evaluator is null. */
-const asGo = (value: unknown) => ({ Vfs: null, Evaluator: null, ...(value as object) });
-
 /** Run `call` on a recording transport and return what it streamed. */
 async function streamedBy<T>(replies: AstralObject[], call: (host: Host) => Promise<T>) {
   const { transport, streamed } = recordingTransport(replies);
@@ -42,16 +36,11 @@ async function streamedBy<T>(replies: AstralObject[], call: (host: Host) => Prom
 }
 
 describe('request objects match astral-go', () => {
-  it('register_request with a name', async () => {
-    const [sent] = await streamedBy([TOKEN], (h) => new Apphost(h).register({ name: 'smoke' }));
-    expect(asGo(sent!.value)).toEqual(JSON.parse(GO_REGISTER_REQUEST));
-  });
-
-  it('register_request without a VFS', async () => {
+  it('register_request with a name and an icon', async () => {
     const [sent] = await streamedBy([TOKEN], (h) =>
-      new Apphost(h).register({ name: 'x', vfs: false }),
+      new Apphost(h).register({ name: 'smoke', icon: 'aWNvbg==' }),
     );
-    expect(asGo(sent!.value)).toEqual(JSON.parse(GO_REGISTER_REQUEST_NO_VFS));
+    expect(sent!.value).toEqual(JSON.parse(GO_REGISTER_REQUEST));
   });
 
   it('a plain clause of request_contract', async () => {

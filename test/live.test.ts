@@ -150,10 +150,7 @@ describe.skipIf(!live)('live astrald', () => {
 
     // The node holds the swarm manager role, so it approves the registration.
     const name = `astral-js live ${Date.now()}`;
-    const { Identity: app, Token } = await new Apphost(nodeHost).register({
-      name,
-      vfs: false,
-    });
+    const { Identity: app, Token } = await new Apphost(nodeHost).register({ name });
     say(`apphost.register: app ${app}`);
 
     const appHost = await connect(endpoint!, { token: Token });

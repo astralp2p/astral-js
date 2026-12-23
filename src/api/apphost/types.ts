@@ -27,15 +27,6 @@ export interface AccessTokenValue {
 export interface RegisterRequestValue {
   /** The name the app gives itself; the node does not verify it. */
   Name: string;
-  /**
-   * `true` asks the node to create the VFS of the new identity, `false`
-   * registers the app without one. Absent or `null` means `true`.
-   */
-  Vfs?: boolean | null;
-  /**
-   * `true` names the app the evaluator of its own identity, which answers
-   * for every VFS of the app, at `astral://<app identity>:vfs.authorize`; `false` leaves the evaluator
-   * empty. Absent or `null` means `true`. Without a VFS it has no effect.
-   */
-  Evaluator?: boolean | null;
+  /** The bytes of the app's icon as base64; empty for none. */
+  Icon: string;
 }

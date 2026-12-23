@@ -48,21 +48,10 @@ export interface RegisterOptions {
   /** The name the app gives itself, sent as `Name`; the node does not verify it. */
   name?: string;
   /**
-   * Whether the node creates the VFS of the new identity, sent as `Vfs`.
-   * Absent: not sent, and the node creates it. `false` registers the app
-   * without a VFS; {@link RegisterOptions.evaluator} then has no effect.
+   * The app's icon, an image file of at most 65535 bytes, as base64, sent as
+   * `Icon`. Absent: no icon. The node stores the bytes and does not verify them.
    */
-  vfs?: boolean;
-  /**
-   * Whether the node names the app the evaluator of its own identity, which
-   * answers for every VFS of the app, at
-   * `astral://<app identity>:vfs.authorize`, sent as `Evaluator`. Absent: not
-   * sent, and the node names the app. An app that does not serve
-   * `vfs.authorize` passes `false`, which leaves the evaluator empty;
-   * otherwise every VFS read or write the built-in rules refuse waits for the
-   * question to time out.
-   */
-  evaluator?: boolean;
+  icon?: string;
 }
 
 /** Options for {@link Apphost.requestContract}. */
@@ -111,10 +100,7 @@ export interface ContractRequestResult {
  * ```ts
  * const host = await connect('ws://127.0.0.1:8625');   // anonymous
  * const apphost = new Apphost(host);
- * const { Token, Identity } = await apphost.register({
- *   name: 'My App',
- *   evaluator: false, // this app does not serve vfs.authorize
- * });
+ * const { Token, Identity } = await apphost.register({ name: 'My App', icon: pngBase64 });
  *
  * // reconnect with the token, then ask the swarm for a read of objects:
  * const app = new Apphost(await connect(url, { token: Token }));
@@ -133,13 +119,11 @@ export class Apphost {
    * Provision a fresh guest identity end-to-end and return its credentials.
    *
    * Opens `apphost.register` with no arguments and streams one
-   * `mod.apphost.register_request` carrying {@link RegisterOptions.name}, also
-   * for a bare `register()`, because the op reads one object; it carries `Vfs`
-   * and `Evaluator` only when {@link RegisterOptions.vfs} and
-   * {@link RegisterOptions.evaluator} are given. The request asks for no
-   * clauses. The node files a registration request in SwarmState and waits
-   * until an approver that auth allows approves it (the user and every holder
-   * of the swarm manager role; this node itself only while its
+   * `mod.apphost.register_request` carrying {@link RegisterOptions.name} and
+   * {@link RegisterOptions.icon}, also for a bare `register()`, because the op
+   * reads one object. The request asks for no clauses. The node files a
+   * registration request in SwarmState and waits until an approver that auth
+   * allows approves it (the user and every holder of the swarm manager role; this node itself only while its
    * `register_self_approve` setting is on, and a node holding the swarm
    * manager role approves on its own). It then generates a new keypair, signs
    * and stores the hosting contract between the new identity and the node,
@@ -147,10 +131,8 @@ export class Apphost {
    * access token valid for 10 years — returned as the `value` of a single
    * `apphost.access_token` object, shaped like {@link AccessTokenValue}.
    *
-   * Unless `vfs` is `false`, the node also creates the VFS of the new identity
-   * and, unless `evaluator` is `false`, names the app the evaluator of its
-   * own identity at `astral://<app identity>:vfs.authorize`. An app that does not serve
-   * `vfs.authorize` passes `evaluator: false`.
+   * The node creates no VFS: the app creates each of its VFSes by using it
+   * (`Vfs` at `astral-js/api/vfs`).
    *
    * REFUSAL PATHS. A registration the approvers decline ends at the request's
    * `Timeout` (1 hour) with a {@link RemoteError} "registration declined"; on
@@ -163,16 +145,15 @@ export class Apphost {
    * {@link Denied}, where it does not admit the op: by default on a `fresh`
    * node, which appoints a manager first with `sys.register_manager`
    * (`Sys.registerManager` at `astral-js/api/sys`). Any other failure past
-   * accept (key generation, contract signing, token minting, creating the VFS
-   * or naming its evaluator) streams an `error_message`, a {@link RemoteError}.
+   * accept (key generation, contract signing, token minting) streams an
+   * `error_message`, a {@link RemoteError}.
    *
    * @param opts Optional {@link RegisterOptions}.
    * @returns The minted {@link AccessTokenValue} (`Identity`, `Token`, `ExpiresAt`).
-   * @throws {TypeError} If `vfs` or `evaluator` is given and is not a boolean;
-   *   nothing is routed then.
    */
   async register(opts: RegisterOptions = {}): Promise<AccessTokenValue> {
-    const request = obj(Types.registerRequest, registerFields(opts));
+    const value: RegisterRequestValue = { Name: opts.name ?? '', Icon: opts.icon ?? '' };
+    const request = obj(Types.registerRequest, value);
     const stream = await this.host.query(Ops.register);
     try {
       // No eos: the op reads exactly one object.
@@ -333,21 +314,4 @@ export class Apphost {
 /** Whether `type` is one of the answers a pending contract request streams. */
 function isRequestAnswer(type: string): boolean {
   return (Object.values(RequestAnswerTypes) as string[]).includes(type);
-}
-
-/**
- * The `mod.apphost.register_request` fields of `opts`. An absent `vfs` or
- * `evaluator` leaves its field out, which the node reads as `true`.
- */
-function registerFields(opts: RegisterOptions): RegisterRequestValue {
-  const value: RegisterRequestValue = { Name: opts.name ?? '' };
-  if (opts.vfs !== undefined) value.Vfs = checkBool('vfs', opts.vfs);
-  if (opts.evaluator !== undefined) value.Evaluator = checkBool('evaluator', opts.evaluator);
-  return value;
-}
-
-/** Return `v`, the register option called `name`, checked to be a boolean. */
-function checkBool(name: string, v: unknown): boolean {
-  if (typeof v !== 'boolean') throw new TypeError(`${name} is not a boolean: ${String(v)}`);
-  return v;
 }

@@ -144,6 +144,35 @@ same `Session` / `Transport` seam.
   `sys.register_manager` in `gate.tokenless` and `gate.states.fresh`. Hard
   rename: there is no `apphost.register_manager`.
 
+- **vfs** (`astral-js/api/vfs`) — named VFSes: one identity holds several,
+  told apart by name. Every method whose op takes `vfs` takes the options
+  `vfs` and `name`, each sent only when given (absent `vfs` is the caller,
+  absent `name` is `DEFAULT_NAME`, `default`; an invalid name is a `TypeError`
+  and nothing is routed): `ls(path?)→EntryValue[]`, `stat(path)→EntryValue`,
+  `statfs()→InfoValue`, `write(path, content)→EntryValue`, `mkdir(path)`,
+  `move(from, to)→EntryValue`, `remove(path, {recursive?})`,
+  `touch(path)→EntryValue` (the node's time), `chtimes(path, time)→EntryValue`
+  (exactly `time`, a `Date` or an RFC 3339 string); administration takes `vfs`
+  as its first argument: `create(vfs, {name?})`,
+  `setEvaluator(vfs, {name?, endpoint?})`, and
+  `setQuota(vfs, {bytes?, inodes?, vfses?})` (the identity's limits, which
+  cover all its VFSes together; no `name`; each limit is sent only when given,
+  and an absent one stays as it is); `volumes()→InfoValue[]` takes nothing.
+  There is no `setIdentityQuota`: every limit belongs to the identity.
+  `mod.vfs.info` carries `Name` after `VFS`; `Usage`, `Quota`, `Inodes` and
+  `InodeLimit` are the identity's totals and limits, and `VFSUsage`,
+  `VFSInodes`, `VFSCount` and `VFSLimit` follow `Evaluator`. A new VFS past the
+  identity's VFS limit is refused with `no vfses left`
+  (`Refusals.noVfsesLeft`). The actions carry `Name` after `VFSID`. `write` queries
+  with `in=text`, reads the `ack`, sends `blob` chunks as text-encoding lines
+  (`#[]:<base64>`, at most `WRITE_CHUNK_SIZE` bytes each) through
+  `Stream.sendText`, then `#[mod.objects.commit_msg]`, and reads the entry: the
+  node's JSON receiver cannot decode an untyped `blob`, and the apphost socket
+  relays the frames' bytes to the op unchanged after accept. `readClause` /
+  `writeClause` build clauses whose constraints list identities (every VFS of
+  the identity) and `ref(vfs, name)` (`mod.vfs.ref`, one named VFS). No
+  `read` (raw bytes, see Deferred) and no `authorize` (an app serves it).
+
 Method names mirror the op strings (camelCase of the op's operation segment):
 `user.swarm_status`→`swarmStatus`, `dir.resolve`→`resolve`, etc. The three
 above (user/auth/services) pass complex signed objects — `SignedContract`,
@@ -158,8 +187,11 @@ signing/exchange choreography before being treated as frozen.
 - Verified against astrald **0254e00c + astral-go 95921c24 (astrald PR #836)**
   and astral-docs **69e02c5f**, on 2026-12-18: unit tests, and the live check
   `test/live.test.ts` (see the README, "Verified against").
-- Deferred: native IPC (binary unix/tcp) transport, `objects.read` (raw
-  unframed bytes — not representable over JSON), the advanced protocol ops
+- Deferred: native IPC (binary unix/tcp) transport, `objects.read` and
+  `vfs.read` (raw unframed bytes — not representable over JSON: the node
+  splits them into text frames on newlines, keeps back the bytes after the
+  last one, and a frame that is not UTF-8 fails the socket), the advanced
+  protocol ops
   (`dir.apply_filters`/`alias_map`, `tree.mount`,
   the `objects` write ops beyond `store`/blueprint
   registration, the `apphost` token-management ops).

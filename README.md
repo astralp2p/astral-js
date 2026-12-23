@@ -89,6 +89,7 @@ import { Objects } from 'astral-js/api/objects';
 import { Apphost } from 'astral-js/api/apphost';
 import { Sys } from 'astral-js/api/sys';
 import { User } from 'astral-js/api/user';
+import { Vfs, readClause, ref } from 'astral-js/api/vfs';
 
 const dir = new Dir(host);
 const id = await dir.resolve('alice'); // Identity
@@ -150,6 +151,15 @@ await app.raiseAppRequest(subjectIdentity, 'share-list');
 // Bring a node into the swarm, or join one, with powers besides the Membership.
 await new User(host).adopt(node, { powers: ['manage_user_data'] });
 await new User(host).join(carrier, { powers: ['manage_user_data'] });
+
+// The caller's VFSes. An op that names no VFS acts on the caller's `default`
+// one; `name` picks another VFS of the same identity.
+const vfs = new Vfs(host);
+await vfs.write('/notes/a.txt', 'hello\n'); // EntryValue; bytes or async chunks also work
+const entries = await vfs.ls('/notes'); // [{ Name, ID, Flags, ModTime, CreationTime }]
+const info = await vfs.statfs({ name: 'photos' }); // InfoValue, with the identity's limits
+// A clause that reads one named VFS of `owner` and no other VFS of it.
+await app.requestContract([readClause([ref(owner, 'photos')])]);
 ```
 
 Astrald master keeps no node-local grants. An app asks for actions with
@@ -213,6 +223,7 @@ astral-js/api/objects→ Objects
 astral-js/api/user   → User      (swarm membership)
 astral-js/api/auth   → Auth      (permission contracts)
 astral-js/api/services→ Services (advertise and discover services)
+astral-js/api/vfs    → Vfs       (named VFSes: folders and files)
 ```
 
 The three layers mirror astral-go's `astral` / `lib/apphost` / `api/<p>` split:
@@ -229,8 +240,9 @@ submodule ([astral-docs](https://github.com/astralp2p/astral-docs)).
 ## Status & caveats
 
 `astral.json.v1` over WebSocket only. Not yet implemented (needs the future IPC
-transport or is otherwise deferred): `objects.read` (raw bytes) and the advanced
-protocol ops. A few wire shapes are inherited from the
+transport or is otherwise deferred): `objects.read` and `vfs.read` (raw bytes)
+and the advanced protocol ops. `vfs.write` sends its `blob` chunks, which JSON
+cannot carry, as text-encoding lines on a query with `in=text`. A few wire shapes are inherited from the
 Python reference client and marked in the source as needing confirmation against
 a live node (`crypto.public_key`, `crypto.verify_text_signature`,
 `objects.contains`).

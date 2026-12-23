@@ -165,6 +165,16 @@
         "default": "./dist/api/sys/index.cjs"
       }
     },
+    "./api/vfs": {
+      "import": {
+        "types": "./dist/api/vfs/index.d.ts",
+        "default": "./dist/api/vfs/index.mjs"
+      },
+      "require": {
+        "types": "./dist/api/vfs/index.d.cts",
+        "default": "./dist/api/vfs/index.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

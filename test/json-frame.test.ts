@@ -35,6 +35,18 @@ describe('JSON frame encoding', () => {
     ]);
   });
 
+  it('writes raw text as one frame with nothing added', () => {
+    // After accept astrald relays the frames' bytes to the responder unchanged,
+    // so a query with in=text reads these lines in the text encoding.
+    const ws = recordingSocket();
+    const session = new JsonWsSession(ws, new Receiver(ws), { identity: null, alias: 'node' }, null);
+
+    session.sendText('#[]:aGVsbG8K\n');
+    session.sendText('#[mod.objects.commit_msg]\n');
+
+    expect(ws.sent).toEqual(['#[]:aGVsbG8K\n', '#[mod.objects.commit_msg]\n']);
+  });
+
   it('concatenates into the NDJSON byte stream astrald re-frames on newlines', () => {
     // astrald reads a guest socket as a byte stream and relays a responder's
     // bytes verbatim to the caller, whose wsConn.Write splits them on '\n'. An

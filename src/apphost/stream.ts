@@ -14,6 +14,7 @@
 
 import type { AstralObject } from '../astral/object.js';
 import { isEos } from '../astral/object.js';
+import { ProtocolError } from '../astral/errors.js';
 import type { Session } from './session.js';
 
 /**
@@ -31,6 +32,24 @@ export class Stream implements AsyncIterable<AstralObject> {
   /** Send an object over the stream. */
   send(o: AstralObject): void {
     this.session.send(o);
+  }
+
+  /**
+   * Send `text` over the stream as one raw text frame, with no JSON envelope
+   * and no terminator added.
+   *
+   * The node relays the bytes of an accepted query's frames to the responder
+   * unchanged, so this carries an input the responder reads in a format other
+   * than JSON, chosen with the query's `in` argument. `vfs.write`, for one,
+   * reads `blob` chunks, which JSON cannot carry: it is queried with
+   * `in=text` and sent text-encoding lines (`#[]:<base64>\n`). The answers
+   * still arrive as JSON objects.
+   *
+   * @throws {ProtocolError} If the session's transport cannot send raw text.
+   */
+  sendText(text: string): void {
+    if (!this.session.sendText) throw new ProtocolError('the transport cannot send raw text');
+    this.session.sendText(text);
   }
 
   /** Close the underlying session. Idempotent (the session's `close` is). */

@@ -8,7 +8,7 @@ import type { ClauseValue } from '../auth/types.js';
 /**
  * The input of `sys.register_manager`: the JSON `value` of a
  * `mod.sys.register_manager_request`. `Name` means what it means in a
- * `mod.apphost.register_request`; it has no `Vfs` or `Evaluator`, and the node
+ * `mod.apphost.register_request`; it has no `Icon`, and the node
  * refuses a JSON object that carries a field the type lacks.
  */
 export interface RegisterManagerRequestValue {

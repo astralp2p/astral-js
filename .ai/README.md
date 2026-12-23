@@ -111,13 +111,10 @@ same `Session` / `Transport` seam.
   `seed(phrase,{passphrase?})`, `deriveKey(seed,{path?})` (the three input ops
   stream one object + eos, read one reply).
 - **apphost** (ops, `astral-js/api/apphost` — distinct from the client lib) —
-  `register({name?, vfs?, evaluator?})→AccessTokenValue`
+  `register({name?, icon?})→AccessTokenValue`
   (mint a guest identity + token; streams one `mod.apphost.register_request`
-  `{Name, Vfs, Evaluator}`, which asks for no clauses; `vfs`/`evaluator` are
-  sent as `Vfs`/`Evaluator` only when given, absent means `true`: the node
-  creates the app's VFS and names the app its evaluator at
-  `<app>:vfs.authorize`; an app that does not serve that op passes
-  `evaluator: false`),
+  `{Name, Icon}`, which asks for no clauses; `icon` is an image file as
+  base64; the app creates its VFSes by using them),
   `requestContract(clauses, {onProgress?, signal?})→{requestId, answers, contract}`
   (`apphost.request_contract`: streams one `mod.auth.clause` per clause, then
   `eos`; a live chain answers the `mod.auth.signed_contract` at once with

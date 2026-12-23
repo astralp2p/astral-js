@@ -3,7 +3,7 @@ import { Host } from '../src/apphost/index.js';
 import type { Transport } from '../src/apphost/session.js';
 import { parseIdentity, type AstralObject } from '../src/astral/index.js';
 import { ProtocolError, QueryRejected, RemoteError } from '../src/astral/errors.js';
-import { Apphost, type RegisterOptions } from '../src/api/apphost/index.js';
+import { Apphost } from '../src/api/apphost/index.js';
 import { GUEST, NODE, recordingTransport } from './helpers/recording-transport.js';
 
 const MINTED = parseIdentity('03' + 'd'.repeat(64));
@@ -20,14 +20,6 @@ function apphostOn(transport: Transport): Apphost {
   return new Apphost(new Host(transport, NODE, 'node', GUEST));
 }
 
-/** `value` as astral-go writes it: absent Vfs and Evaluator as null, keys sorted. */
-function asGoJSON(value: Record<string, unknown>): string {
-  const full: Record<string, unknown> = { Vfs: null, Evaluator: null, ...value };
-  return JSON.stringify(
-    Object.fromEntries(Object.entries(full).sort(([a], [b]) => (a < b ? -1 : 1))),
-  );
-}
-
 describe('Apphost.register', () => {
   it('returns the minted credentials', async () => {
     const { transport, closes } = recordingTransport([TOKEN_REPLY]);
@@ -39,7 +31,7 @@ describe('Apphost.register', () => {
   it.each([
     ['no options', undefined],
     ['a name', { name: 'x' }],
-    ['both switches', { vfs: true, evaluator: false }],
+    ['an icon', { icon: 'aWNvbg==' }],
   ])('sends a bare apphost.register query for %s', async (_, opts) => {
     const { transport, routed, closes } = recordingTransport([TOKEN_REPLY]);
 
@@ -57,85 +49,32 @@ describe('Apphost.register', () => {
     expect(streamed).toEqual([
       {
         type: 'mod.apphost.register_request',
-        value: { Name: '' },
+        value: { Name: '', Icon: '' },
       },
     ]);
     expect(closes()).toBe(1);
   });
 
-  it('sends name as Name', async () => {
+  it('sends name as Name and icon as Icon', async () => {
     const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
 
-    await apphostOn(transport).register({ name: 'My App' });
+    await apphostOn(transport).register({ name: 'My App', icon: 'aWNvbg==' });
 
-    expect(streamed[0]!.value).toEqual({ Name: 'My App' });
+    expect(streamed[0]!.value).toEqual({ Name: 'My App', Icon: 'aWNvbg==' });
     expect(closes()).toBe(1);
   });
 
-  it('sends exactly the register_request fields: no GrantPermits or ContractPermits', async () => {
+  it('sends exactly the register_request fields: no Vfs, Evaluator or permits', async () => {
     const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
 
     await apphostOn(transport).register({
       name: 'x',
-      vfs: true,
-      evaluator: true,
       // A caller written for an older version may still pass these.
-      ...({ permits: ['a.b'], contractPermits: ['c.d'] } as object),
+      ...({ vfs: true, evaluator: true, permits: ['a.b'], contractPermits: ['c.d'] } as object),
     });
 
-    expect(Object.keys(streamed[0]!.value as object).sort()).toEqual(['Evaluator', 'Name', 'Vfs']);
+    expect(Object.keys(streamed[0]!.value as object).sort()).toEqual(['Icon', 'Name']);
     expect(closes()).toBe(1);
-  });
-
-  // astral-go 95921c24 json.Marshal of an apphost.RegisterRequest with an
-  // empty Name. Go writes a nil Vfs or Evaluator as null and
-  // sorts the keys; astral-js leaves an unset field out, which the node reads
-  // as null, so the comparison fills the absent fields with null and sorts.
-  it.each([
-    ['both absent', {}, {}, '{"Evaluator":null,"Name":"","Vfs":null}'],
-    ['Vfs false', { vfs: false }, { Vfs: false }, '{"Evaluator":null,"Name":"","Vfs":false}'],
-    [
-      'Evaluator false',
-      { evaluator: false },
-      { Evaluator: false },
-      '{"Evaluator":false,"Name":"","Vfs":null}',
-    ],
-    [
-      'both true',
-      { vfs: true, evaluator: true },
-      { Vfs: true, Evaluator: true },
-      '{"Evaluator":true,"Name":"","Vfs":true}',
-    ],
-  ])('encodes %s as astral-go does', async (_, opts, fields, goJSON) => {
-    const { transport, streamed, closes } = recordingTransport([TOKEN_REPLY]);
-
-    await apphostOn(transport).register(opts);
-
-    const value = streamed[0]!.value as Record<string, unknown>;
-    expect(value).toStrictEqual({ Name: '', ...fields });
-    expect(asGoJSON(value)).toBe(goJSON);
-    expect(closes()).toBe(1);
-  });
-
-  it('sends vfs and evaluator as given, also when evaluator has no effect', async () => {
-    const { transport, streamed } = recordingTransport([TOKEN_REPLY]);
-
-    await apphostOn(transport).register({ name: 'x', vfs: false, evaluator: true });
-
-    expect(streamed[0]!.value).toStrictEqual({ Name: 'x', Vfs: false, Evaluator: true });
-  });
-
-  it.each([
-    ['vfs', { vfs: 'false' }],
-    ['evaluator', { evaluator: null }],
-  ])('refuses a non-boolean %s before routing', async (_, opts) => {
-    const { transport, routed, closes } = recordingTransport([TOKEN_REPLY]);
-
-    await expect(apphostOn(transport).register(opts as unknown as RegisterOptions)).rejects.toThrow(
-      TypeError,
-    );
-    expect(routed).toHaveLength(0);
-    expect(closes()).toBe(0);
   });
 
   it('surfaces a declined registration as a RemoteError', async () => {

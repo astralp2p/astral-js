@@ -132,10 +132,7 @@ const manager = await new Sys(host).registerManager({ name: 'control-plane' });
 // Register as an app (anonymous host). The app holds the hosting contract the
 // node issues it, which carries the hosted identity role and nothing else.
 const apphost = new Apphost(host);
-const { Token } = await apphost.register({
-  name: 'My App',
-  evaluator: false, // this app does not serve vfs.authorize
-});
+const { Token } = await apphost.register({ name: 'My App', icon: pngBase64 }); // icon is optional
 
 // Reconnect with the token and ask the swarm for an action. The clauses stream
 // to the node; the call waits (up to the request's 1 hour) for the contract.

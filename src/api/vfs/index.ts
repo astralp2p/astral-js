@@ -1,7 +1,6 @@
 // api/vfs — the vfs protocol client (named VFSes: folders and files of an identity).
 // Built on the apphost WebSocket client's query. Ops: volumes, create, setQuota,
-// setIdentityQuota, setEvaluator, ls, stat, statfs, write, mkdir, move, remove, touch,
-// chtimes.
+// setEvaluator, ls, stat, statfs, write, mkdir, move, remove, touch, chtimes.
 
 /**
  * The `vfs` protocol client: read and change the VFSes of the node.
@@ -10,14 +9,15 @@
  * identity may hold several VFSes, told apart by name; an op that names none
  * acts on the VFS named {@link DEFAULT_NAME}. Every method whose op takes `vfs`
  * also takes `name`, and sends each only when it is given: an absent `vfs` is
- * the caller, and an absent `name` is `default`. Limits apply at two levels: a
- * byte and an inode limit per named VFS ({@link Vfs.setQuota}), and one cap
- * per identity over all its VFSes ({@link Vfs.setIdentityQuota}).
+ * the caller, and an absent `name` is `default`. Limits belong to the
+ * identity and cover all its VFSes together: bytes, inodes and the number of
+ * VFSes ({@link Vfs.setQuota}). No VFS has limits of its own.
  *
  * A thin, typed wrapper over a {@link Host}. Grounded in the protocol spec
  * under `.ai/system/protocols/vfs/` (`ops/vfs.*.md`, `types/mod.vfs.*.md`) and
- * the named-VFS wire spec, which adds `name`, `mod.vfs.ref`, the identity level
- * of `mod.vfs.info` and `vfs.set_identity_quota`.
+ * the named-VFS wire spec, which adds `name`, `mod.vfs.ref`, the identity's
+ * limits and the VFS's own usage in `mod.vfs.info`, and an identity-level
+ * `vfs.set_quota`.
  *
  * NOT HERE. `vfs.read` answers the raw bytes of a file with no framing. Over
  * `astral.json.v1` the node splits those bytes into text frames on newlines,
@@ -91,20 +91,19 @@ export interface NameOptions {
 /** A `uint64` argument: a non-negative safe integer, or a bigint below 2^64. */
 export type Uint64 = number | bigint;
 
-/** Options for {@link Vfs.setQuota}. */
-export interface SetQuotaOptions extends NameOptions {
-  /** The byte limit, sent as `bytes`. Absent or `0`: no limit. */
+/**
+ * Options for {@link Vfs.setQuota}: the limits of an identity, which cover all
+ * its VFSes together. Each is sent only when it is given; an absent one leaves
+ * that limit as it is, so a limit never set keeps following the node's config.
+ * `0` means no limit.
+ */
+export interface SetQuotaOptions {
+  /** The byte limit, sent as `bytes`. */
   bytes?: Uint64;
-  /** The inode limit, sent as `inodes`. Absent or `0`: no limit. */
+  /** The inode limit, sent as `inodes`. */
   inodes?: Uint64;
-}
-
-/** Options for {@link Vfs.setIdentityQuota}. */
-export interface SetIdentityQuotaOptions {
-  /** The byte cap over all the identity's VFSes, sent as `bytes`. Absent or `0`: no cap. */
-  bytes?: Uint64;
-  /** The inode cap over all the identity's VFSes, sent as `inodes`. Absent or `0`: no cap. */
-  inodes?: Uint64;
+  /** The limit on the number of VFSes, `default` included, sent as `vfses`. */
+  vfses?: Uint64;
 }
 
 /** Options for {@link Vfs.setEvaluator}. */
@@ -170,9 +169,11 @@ export class Vfs {
   }
 
   /**
-   * Create the VFS `name` of the identity `vfs`, with an empty root folder,
-   * the default limits and no evaluator. A VFS that exists succeeds and
-   * changes nothing. Asks `mod.vfs.manage_action`.
+   * Create the VFS `name` of the identity `vfs`, with an empty root folder
+   * and no evaluator. A VFS that exists succeeds, changes nothing and counts
+   * nothing. When the identity already holds as many VFSes as its VFS limit,
+   * the node answers `no vfses left` and creates nothing. Asks
+   * `mod.vfs.manage_action`.
    *
    * @param vfs The identity the VFS belongs to; any non-zero identity.
    * @throws {TypeError} On an invalid `name`; nothing is routed then.
@@ -182,32 +183,19 @@ export class Vfs {
   }
 
   /**
-   * Set the byte limit and the inode limit of the VFS `name` of `vfs`. Both
-   * are set, so an absent one removes that limit. A limit below the current
-   * usage refuses further growth and removes nothing. Asks
-   * `mod.vfs.manage_action`.
+   * Set the limits of the identity `vfs`, which cover all its VFSes together:
+   * the bytes and the inodes summed over its VFSes, and the number of its
+   * VFSes. Only the limits given are sent, and an absent one stays as it is.
+   * A limit below the current usage or count refuses growth and new VFSes,
+   * and removes nothing. The op takes no `name`, needs no VFS to exist, and
+   * asks `mod.vfs.manage_action` with an empty `Name`; a query that arrived
+   * over a link, and the zero identity, are answered `not permitted`.
    *
-   * @throws {TypeError} On an invalid `name` or a limit that is not a
-   *   `uint64`; nothing is routed then.
+   * @throws {TypeError} On a limit that is not a `uint64`; nothing is routed
+   *   then.
    */
   async setQuota(vfs: Identity | string, opts: SetQuotaOptions = {}): Promise<void> {
-    await this.ack(Ops.setQuota, { vfs, ...nameArg(opts), ...limitArgs(opts) });
-  }
-
-  /**
-   * Set the cap of the identity `vfs` over all its VFSes: the sum of their
-   * `Usage` and of their `Inodes`. A change must fit both its VFS's limits and
-   * this cap. Both are set, so an absent one removes that cap. The op takes no
-   * `name`, needs no VFS to exist, and asks `mod.vfs.manage_action` with an
-   * empty `Name`; a query that arrived over a link is answered `not permitted`.
-   *
-   * @throws {TypeError} On a cap that is not a `uint64`; nothing is routed then.
-   */
-  async setIdentityQuota(
-    vfs: Identity | string,
-    opts: SetIdentityQuotaOptions = {},
-  ): Promise<void> {
-    await this.ack(Ops.setIdentityQuota, { vfs, ...limitArgs(opts) });
+    await this.ack(Ops.setQuota, { vfs, ...limitArgs(opts) });
   }
 
   /**
@@ -248,8 +236,9 @@ export class Vfs {
   }
 
   /**
-   * Answer the facts about the VFS: its root, usage, inodes and limits, and
-   * the usage and cap of its identity over all its VFSes.
+   * Answer the facts about the VFS: its root, its own usage and inodes, and
+   * the usage, inodes, VFS count and limits of its identity over all its
+   * VFSes.
    *
    * @throws {TypeError} On an invalid `name`; nothing is routed then.
    */
@@ -270,8 +259,8 @@ export class Vfs {
    * stay JSON. Content of no bytes stores an empty file.
    *
    * The node checks the VFS and the path before the `ack`, so `is a folder`
-   * and `not a folder` arrive before any content is sent. A write over a limit
-   * of the VFS or of its identity answers `quota exceeded` or
+   * and `not a folder` arrive before any content is sent. A write that would
+   * take the identity over its byte or inode limit answers `quota exceeded` or
    * `no inodes left` and changes nothing. A failure while the content is read
    * closes the stream before the commit, and the node changes nothing.
    *
@@ -398,11 +387,12 @@ function nameArg(opts: NameOptions): QueryArgs {
   return opts.name !== undefined ? { name: validateName(opts.name) } : {};
 }
 
-/** The `bytes` and `inodes` arguments of `opts`, each only when given. */
-function limitArgs(opts: { bytes?: Uint64; inodes?: Uint64 }): QueryArgs {
+/** The `bytes`, `inodes` and `vfses` arguments of `opts`, each only when given. */
+function limitArgs(opts: SetQuotaOptions): QueryArgs {
   const args: QueryArgs = {};
   if (opts.bytes !== undefined) args.bytes = checkUint64('bytes', opts.bytes);
   if (opts.inodes !== undefined) args.inodes = checkUint64('inodes', opts.inodes);
+  if (opts.vfses !== undefined) args.vfses = checkUint64('vfses', opts.vfses);
   return args;
 }
 

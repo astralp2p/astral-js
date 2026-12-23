@@ -7,7 +7,6 @@ export const Ops = {
   volumes: 'vfs.volumes',
   create: 'vfs.create',
   setQuota: 'vfs.set_quota',
-  setIdentityQuota: 'vfs.set_identity_quota',
   setEvaluator: 'vfs.set_evaluator',
   ls: 'vfs.ls',
   stat: 'vfs.stat',
@@ -77,10 +76,15 @@ export const Refusals = {
   isAFolder: 'is a folder',
   alreadyExists: 'already exists',
   folderNotEmpty: 'folder not empty',
-  /** A change over the byte limit of the VFS, or of its identity's cap. */
+  /** A change that would take the identity's bytes over its byte limit. */
   quotaExceeded: 'quota exceeded',
-  /** A change over the inode limit of the VFS, or of its identity's cap. */
+  /** A change that would take the identity's inodes over its inode limit. */
   noInodesLeft: 'no inodes left',
+  /**
+   * A new VFS for an identity that already holds as many VFSes as its VFS
+   * limit; nothing is created.
+   */
+  noVfsesLeft: 'no vfses left',
   invalidTime: 'invalid time',
   noStorage: 'no storage',
   invalidEndpoint: 'invalid endpoint',

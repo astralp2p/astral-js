@@ -44,15 +44,15 @@ const INFO: InfoValue = {
   VFS: V,
   Name: 'photos',
   Root: 'data1fysiashf4okmwa1g9o54m3h41m1i6xgjt39as4ws39q5hfyxuo8iq' as InfoValue['Root'],
-  Usage: 6,
+  Usage: 12,
   Quota: 1073741824,
-  Inodes: 1,
+  Inodes: 3,
   InodeLimit: 1000000,
   Evaluator: '',
-  IdentityUsage: 12,
-  IdentityQuota: 4294967296,
-  IdentityInodes: 3,
-  IdentityInodeLimit: 5000,
+  VFSUsage: 6,
+  VFSInodes: 1,
+  VFSCount: 2,
+  VFSLimit: 16,
 };
 
 const ACK: AstralObject = { type: 'ack', value: null };
@@ -71,12 +71,11 @@ function blobBytes(line: string): Uint8Array {
 }
 
 describe('vfs consts', () => {
-  it('names the vfs ops, including the identity cap', () => {
+  it('names the vfs ops, with no vfs.set_identity_quota', () => {
     expect(Ops).toEqual({
       volumes: 'vfs.volumes',
       create: 'vfs.create',
       setQuota: 'vfs.set_quota',
-      setIdentityQuota: 'vfs.set_identity_quota',
       setEvaluator: 'vfs.set_evaluator',
       ls: 'vfs.ls',
       stat: 'vfs.stat',
@@ -105,17 +104,19 @@ describe('vfs consts', () => {
     expect(FLAG_FOLDER).toBe(1);
   });
 
-  it('lists the vfs refusals, invalid name included', () => {
+  it('lists the vfs refusals, invalid name and no vfses left included', () => {
     expect(Refusals.invalidName).toBe('invalid name');
     expect(Refusals.noSuchVfs).toBe('no such vfs');
     expect(Refusals.quotaExceeded).toBe('quota exceeded');
     expect(Refusals.noInodesLeft).toBe('no inodes left');
-    expect(Object.values(Refusals)).toHaveLength(14);
+    expect(Refusals.noVfsesLeft).toBe('no vfses left');
+    expect(Object.values(Refusals)).toHaveLength(15);
   });
 
-  it('has no method for vfs.read or vfs.authorize', () => {
+  it('has no method for vfs.read, vfs.authorize or vfs.set_identity_quota', () => {
     expect(Vfs.prototype).not.toHaveProperty('read');
     expect(Vfs.prototype).not.toHaveProperty('authorize');
+    expect(Vfs.prototype).not.toHaveProperty('setIdentityQuota');
   });
 });
 
@@ -243,7 +244,7 @@ describe('vfs types', () => {
     });
   });
 
-  it('decodes an info with the name and the identity level', async () => {
+  it('decodes an info with the name, the identity totals and the VFS usage', async () => {
     const o = await receive(`{"Type":"mod.vfs.info","Object":${JSON.stringify(INFO)}}\n`);
 
     expect(Object.keys(o!.value as InfoValue)).toEqual([
@@ -255,10 +256,10 @@ describe('vfs types', () => {
       'Inodes',
       'InodeLimit',
       'Evaluator',
-      'IdentityUsage',
-      'IdentityQuota',
-      'IdentityInodes',
-      'IdentityInodeLimit',
+      'VFSUsage',
+      'VFSInodes',
+      'VFSCount',
+      'VFSLimit',
     ]);
     expect(o!.value).toEqual(INFO);
   });
@@ -279,13 +280,6 @@ const NAMED: Array<
     [ACK],
     `vfs.create?vfs=${V}`,
     `vfs.create?vfs=${V}&name=photos`,
-  ],
-  [
-    'setQuota',
-    (c, n) => c.setQuota(V, { ...n, bytes: 2147483648, inodes: 5000 }),
-    [ACK],
-    `vfs.set_quota?vfs=${V}&bytes=2147483648&inodes=5000`,
-    `vfs.set_quota?vfs=${V}&name=photos&bytes=2147483648&inodes=5000`,
   ],
   [
     'setEvaluator',
@@ -445,12 +439,12 @@ describe('Vfs query arguments', () => {
     ['a fraction', { inodes: 1.5 }],
     ['a bigint of 2^64', { bytes: 2n ** 64n }],
     ['a string', { bytes: '5' }],
+    ['a negative VFS limit', { vfses: -1 }],
   ])('refuses %s and routes nothing', async (_, opts) => {
     const { transport, routed } = recordingTransport([ACK]);
     const vfs = vfsOn(transport);
 
     await expect(vfs.setQuota(V, opts as never)).rejects.toThrow(TypeError);
-    await expect(vfs.setIdentityQuota(V, opts as never)).rejects.toThrow(TypeError);
     expect(routed).toHaveLength(0);
   });
 
@@ -465,28 +459,51 @@ describe('Vfs query arguments', () => {
   });
 });
 
-describe('Vfs.setIdentityQuota', () => {
-  it('sends vfs and both caps and no name', async () => {
+describe('Vfs.setQuota', () => {
+  it('sends vfs and the three limits of the identity, and no name', async () => {
     const { transport, routed } = recordingTransport([ACK]);
 
-    await vfsOn(transport).setIdentityQuota(V, { bytes: 4294967296, inodes: 5000 });
+    await vfsOn(transport).setQuota(V, { bytes: 4294967296, inodes: 5000, vfses: 4 });
 
-    expect(routed[0]!.Query).toBe(`vfs.set_identity_quota?vfs=${V}&bytes=4294967296&inodes=5000`);
+    expect(routed[0]!.Query).toBe(`vfs.set_quota?vfs=${V}&bytes=4294967296&inodes=5000&vfses=4`);
   });
 
-  it('sends vfs alone when no cap is given, and ignores a name', async () => {
+  it.each([
+    ['bytes alone', { bytes: 1024 }, 'bytes=1024'],
+    ['inodes alone', { inodes: 10 }, 'inodes=10'],
+    ['vfses alone', { vfses: 0 }, 'vfses=0'],
+    ['bytes and vfses', { bytes: 0, vfses: 2 }, 'bytes=0&vfses=2'],
+  ])('sends %s and leaves the other limits out', async (_, opts, limits) => {
     const { transport, routed } = recordingTransport([ACK]);
 
-    await vfsOn(transport).setIdentityQuota(V, { name: 'photos' } as never);
+    await vfsOn(transport).setQuota(V, opts);
 
-    expect(routed[0]!.Query).toBe(`vfs.set_identity_quota?vfs=${V}`);
+    expect(routed[0]!.Query).toBe(`vfs.set_quota?vfs=${V}&${limits}`);
+  });
+
+  it('sends vfs alone when no limit is given, and ignores a name', async () => {
+    const { transport, routed } = recordingTransport([ACK]);
+
+    await vfsOn(transport).setQuota(V, { name: 'photos' } as never);
+
+    expect(routed[0]!.Query).toBe(`vfs.set_quota?vfs=${V}`);
   });
 
   it('surfaces a refusal', async () => {
     const { transport } = recordingTransport([{ type: 'error_message', value: 'not permitted' }]);
 
-    await expect(vfsOn(transport).setIdentityQuota(V)).rejects.toThrow(
+    await expect(vfsOn(transport).setQuota(V)).rejects.toThrow(
       new RemoteError(Refusals.notPermitted),
+    );
+  });
+});
+
+describe('Vfs.create', () => {
+  it('surfaces no vfses left', async () => {
+    const { transport } = recordingTransport([{ type: 'error_message', value: 'no vfses left' }]);
+
+    await expect(vfsOn(transport).create(V, { name: 'photos' })).rejects.toThrow(
+      new RemoteError(Refusals.noVfsesLeft),
     );
   });
 });

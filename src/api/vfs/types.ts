@@ -1,11 +1,11 @@
 // api/vfs/types — the JSON values of the vfs protocol objects.
 //
 // Spec: the astral-docs pages protocols/vfs/types/, with the named-VFS wire
-// spec (a `Name` after the VFS identity, the identity level of `mod.vfs.info`
-// and the new `mod.vfs.ref`). Field names are the Go struct's exported names
-// (astral-go api/vfs), declared in wire order. This SDK speaks JSON only, where
-// a decoder reads the fields by name; the order matters to the binary encoding
-// and to the JSON this SDK writes (see `ref`).
+// spec (a `Name` after the VFS identity, the identity's limits and this VFS's
+// own usage in `mod.vfs.info`, and the new `mod.vfs.ref`). Field names are the
+// Go struct's exported names (astral-go api/vfs), declared in wire order. This
+// SDK speaks JSON only, where a decoder reads the fields by name; the order
+// matters to the binary encoding and to the JSON this SDK writes (see `ref`).
 //
 // UINT64 PRECISION — the counters and limits are `uint64` on the wire, decoded
 // as JSON numbers. A value above `Number.MAX_SAFE_INTEGER` (2^53 − 1) loses
@@ -39,12 +39,15 @@ export interface EntryValue {
 }
 
 /**
- * The JSON `value` of a `mod.vfs.info`: the facts about one VFS and about its
- * identity's cap over all its VFSes.
+ * The JSON `value` of a `mod.vfs.info`: the facts about one VFS and about the
+ * limits of its identity, which cover all the identity's VFSes together.
  *
- * `Usage` counts the bytes of file content, each distinct object ID once.
- * `Inodes` counts the entries, files and folders, and not the root. A limit of
- * `0` means no limit, at either level.
+ * `Usage` and `Inodes` are the identity's totals over all its VFSes;
+ * `VFSUsage` and `VFSInodes` are this VFS's own. Usage counts the bytes of file
+ * content, each distinct object ID once in a VFS, so content held by two VFSes
+ * counts in each. Inodes count the entries, files and folders, and not the
+ * root. A VFS has no limits of its own. A limit of `0` means no limit, and a
+ * limit `vfs.set_quota` never set is reported with its config value.
  */
 export interface InfoValue {
   /** The identity the VFS belongs to. */
@@ -53,27 +56,27 @@ export interface InfoValue {
   Name: string;
   /** The object ID of the root directory, which identifies the VFS. */
   Root: ObjectID;
-  /** Bytes of content the VFS holds (`uint64`). */
+  /** The sum of the bytes of content over every VFS of the identity (`uint64`). */
   Usage: number;
-  /** The byte limit of the VFS (`uint64`); `0` is no limit. */
+  /** The identity's byte limit in effect (`uint64`); `0` is no limit. */
   Quota: number;
-  /** Entries in the VFS (`uint64`). */
+  /** The sum of the entries over every VFS of the identity (`uint64`). */
   Inodes: number;
-  /** The inode limit of the VFS (`uint64`); `0` is no limit. */
+  /** The identity's inode limit in effect (`uint64`); `0` is no limit. */
   InodeLimit: number;
   /**
    * The endpoint the node asks about a caller its own rules refuse,
    * `astral://<identity-or-alias>:<op>`; empty when there is none.
    */
   Evaluator: string;
-  /** The sum of `Usage` over every VFS of the identity (`uint64`). */
-  IdentityUsage: number;
-  /** The identity's byte cap over all its VFSes (`uint64`); `0` is no cap. */
-  IdentityQuota: number;
-  /** The sum of `Inodes` over every VFS of the identity (`uint64`). */
-  IdentityInodes: number;
-  /** The identity's inode cap over all its VFSes (`uint64`); `0` is no cap. */
-  IdentityInodeLimit: number;
+  /** Bytes of content this VFS holds (`uint64`). */
+  VFSUsage: number;
+  /** Entries in this VFS (`uint64`). */
+  VFSInodes: number;
+  /** The number of the identity's VFSes, `default` included (`uint64`). */
+  VFSCount: number;
+  /** The identity's VFS limit in effect (`uint64`); `0` is no limit. */
+  VFSLimit: number;
 }
 
 /**
@@ -128,7 +131,7 @@ export interface ManageActionValue {
   VFSID: Identity | null;
   /**
    * The VFS's name. Empty for an op over the whole set (`vfs.volumes`) and
-   * for an op on an identity's cap (`vfs.set_identity_quota`).
+   * for an op on the identity's limits (`vfs.set_quota`).
    */
   Name: string;
 }

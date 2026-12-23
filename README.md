@@ -157,7 +157,7 @@ await new User(host).join(carrier, { powers: ['manage_user_data'] });
 const vfs = new Vfs(host);
 await vfs.write('/notes/a.txt', 'hello\n'); // EntryValue; bytes or async chunks also work
 const entries = await vfs.ls('/notes'); // [{ Name, ID, Flags, ModTime, CreationTime }]
-const info = await vfs.statfs({ name: 'photos' }); // InfoValue, with the identity's cap
+const info = await vfs.statfs({ name: 'photos' }); // InfoValue, with the identity's limits
 // A clause that reads one named VFS of `owner` and no other VFS of it.
 await app.requestContract([readClause([ref(owner, 'photos')])]);
 ```

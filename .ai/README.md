@@ -154,13 +154,16 @@ same `Session` / `Transport` seam.
   `touch(path)→EntryValue` (the node's time), `chtimes(path, time)→EntryValue`
   (exactly `time`, a `Date` or an RFC 3339 string); administration takes `vfs`
   as its first argument: `create(vfs, {name?})`,
-  `setQuota(vfs, {name?, bytes?, inodes?})`,
   `setEvaluator(vfs, {name?, endpoint?})`, and
-  `setIdentityQuota(vfs, {bytes?, inodes?})` (`vfs.set_identity_quota`, the
-  identity's cap over all its VFSes, no `name`); `volumes()→InfoValue[]` takes
-  nothing. `mod.vfs.info` carries `Name` after `VFS` and the identity level
-  (`IdentityUsage`, `IdentityQuota`, `IdentityInodes`, `IdentityInodeLimit`)
-  after `Evaluator`; the actions carry `Name` after `VFSID`. `write` queries
+  `setQuota(vfs, {bytes?, inodes?, vfses?})` (the identity's limits, which
+  cover all its VFSes together; no `name`; each limit is sent only when given,
+  and an absent one stays as it is); `volumes()→InfoValue[]` takes nothing.
+  There is no `setIdentityQuota`: every limit belongs to the identity.
+  `mod.vfs.info` carries `Name` after `VFS`; `Usage`, `Quota`, `Inodes` and
+  `InodeLimit` are the identity's totals and limits, and `VFSUsage`,
+  `VFSInodes`, `VFSCount` and `VFSLimit` follow `Evaluator`. A new VFS past the
+  identity's VFS limit is refused with `no vfses left`
+  (`Refusals.noVfsesLeft`). The actions carry `Name` after `VFSID`. `write` queries
   with `in=text`, reads the `ack`, sends `blob` chunks as text-encoding lines
   (`#[]:<base64>`, at most `WRITE_CHUNK_SIZE` bytes each) through
   `Stream.sendText`, then `#[mod.objects.commit_msg]`, and reads the entry: the

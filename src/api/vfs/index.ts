@@ -8,23 +8,26 @@
  * A VFS is a tree of named folders and files that belongs to an identity. One
  * identity may hold several VFSes, told apart by name; an op that names none
  * acts on the VFS named {@link DEFAULT_NAME}. Every method whose op takes `vfs`
- * also takes `name`, and sends each only when it is given: an absent `vfs` is
- * the caller, and an absent `name` is `default`. Limits belong to the
- * identity and cover all its VFSes together: bytes, inodes and the number of
- * VFSes ({@link Vfs.setQuota}). No VFS has limits of its own.
+ * also takes `name`, except {@link Vfs.setQuota} and {@link Vfs.setEvaluator},
+ * and sends each only when it is given: an absent `vfs` is the caller, and an
+ * absent `name` is `default`. Limits belong to the identity and cover all its
+ * VFSes together: bytes, inodes and the number of VFSes ({@link Vfs.setQuota}).
+ * No VFS has limits of its own. The evaluator belongs to the identity too, and
+ * answers for every VFS of it ({@link Vfs.setEvaluator}).
  *
  * A thin, typed wrapper over a {@link Host}. Grounded in the protocol spec
  * under `.ai/system/protocols/vfs/` (`ops/vfs.*.md`, `types/mod.vfs.*.md`) and
  * the named-VFS wire spec, which adds `name`, `mod.vfs.ref`, the identity's
- * limits and the VFS's own usage in `mod.vfs.info`, and an identity-level
- * `vfs.set_quota`.
+ * limits and the VFS's own usage in `mod.vfs.info`, an identity-level
+ * `vfs.set_quota`, and one evaluator per identity, set by `vfs.set_evaluator`
+ * with no `name`.
  *
  * NOT HERE. `vfs.read` answers the raw bytes of a file with no framing. Over
  * `astral.json.v1` the node splits those bytes into text frames on newlines,
  * keeps back the bytes after the last newline, and a frame that is not valid
  * UTF-8 fails the socket, so the content cannot arrive intact. Like
  * `objects.read` it waits for a binary transport. `vfs.authorize` is the op an
- * app serves as the evaluator of its VFS, not one it calls: see
+ * app serves as the evaluator of its identity's VFSes, not one it calls: see
  * {@link ReadActionValue}.
  *
  * Refusals arrive as an `error_message`, surfaced as a {@link RemoteError}
@@ -106,8 +109,11 @@ export interface SetQuotaOptions {
   vfses?: Uint64;
 }
 
-/** Options for {@link Vfs.setEvaluator}. */
-export interface SetEvaluatorOptions extends NameOptions {
+/**
+ * Options for {@link Vfs.setEvaluator}. There is no `name`: the evaluator
+ * belongs to the identity and answers for every VFS of it.
+ */
+export interface SetEvaluatorOptions {
   /**
    * The evaluator, `astral://<identity-or-alias>:<op>`, at most 255 bytes,
    * sent as `endpoint`. Absent or empty: the evaluator is cleared.
@@ -169,9 +175,10 @@ export class Vfs {
   }
 
   /**
-   * Create the VFS `name` of the identity `vfs`, with an empty root folder
-   * and no evaluator. A VFS that exists succeeds, changes nothing and counts
-   * nothing. When the identity already holds as many VFSes as its VFS limit,
+   * Create the VFS `name` of the identity `vfs`, with an empty root folder.
+   * The new VFS has no evaluator of its own: the evaluator of `vfs`, if it
+   * names one, answers for it. A VFS that exists succeeds, changes nothing
+   * and counts nothing. When the identity already holds as many VFSes as its VFS limit,
    * the node answers `no vfses left` and creates nothing. Asks
    * `mod.vfs.manage_action`.
    *
@@ -199,15 +206,18 @@ export class Vfs {
   }
 
   /**
-   * Set or clear the evaluator of the VFS `name` of `vfs`: the endpoint the
-   * node asks about a read or a write its own rules refuse. An absent or empty
-   * `endpoint` clears it; an endpoint of another form is answered
-   * `invalid endpoint`.
-   *
-   * @throws {TypeError} On an invalid `name`; nothing is routed then.
+   * Set or clear the evaluator of the identity `vfs`: the endpoint the node
+   * asks about a read or a write of any VFS of the identity that its own rules
+   * refuse. The question the evaluator receives carries the `Name` of the VFS
+   * asked about. An absent or empty `endpoint` clears it; an endpoint of
+   * another form is answered `invalid endpoint`. The op takes no `name` and
+   * needs no VFS to exist. It asks `mod.vfs.manage_action` with an empty
+   * `Name`; without it, only the identity itself goes on, naming
+   * `vfs.authorize` of any identity or any op of itself. A query that arrived
+   * over a link is answered `not permitted`.
    */
   async setEvaluator(vfs: Identity | string, opts: SetEvaluatorOptions = {}): Promise<void> {
-    const args: QueryArgs = { vfs, ...nameArg(opts) };
+    const args: QueryArgs = { vfs };
     if (opts.endpoint !== undefined) args.endpoint = opts.endpoint;
     await this.ack(Ops.setEvaluator, args);
   }

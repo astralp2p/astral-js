@@ -65,8 +65,10 @@ export interface InfoValue {
   /** The identity's inode limit in effect (`uint64`); `0` is no limit. */
   InodeLimit: number;
   /**
-   * The endpoint the node asks about a caller its own rules refuse,
-   * `astral://<identity-or-alias>:<op>`; empty when there is none.
+   * The identity's evaluator: the endpoint the node asks about a caller its
+   * own rules refuse on any VFS of the identity,
+   * `astral://<identity-or-alias>:<op>`; empty when there is none. Every VFS
+   * of one identity reports the same endpoint.
    */
   Evaluator: string;
   /** Bytes of content this VFS holds (`uint64`). */

@@ -282,13 +282,6 @@ const NAMED: Array<
     `vfs.create?vfs=${V}&name=photos`,
   ],
   [
-    'setEvaluator',
-    (c, n) => c.setEvaluator(V, { ...n, endpoint: `astral://${V}:vfs.authorize` }),
-    [ACK],
-    `vfs.set_evaluator?vfs=${V}&endpoint=astral%3A%2F%2F${V}%3Avfs.authorize`,
-    `vfs.set_evaluator?vfs=${V}&name=photos&endpoint=astral%3A%2F%2F${V}%3Avfs.authorize`,
-  ],
-  [
     'ls',
     (c, n) => c.ls('/notes', n),
     [ENTRY_REPLY],
@@ -494,6 +487,42 @@ describe('Vfs.setQuota', () => {
 
     await expect(vfsOn(transport).setQuota(V)).rejects.toThrow(
       new RemoteError(Refusals.notPermitted),
+    );
+  });
+});
+
+describe('Vfs.setEvaluator', () => {
+  // One evaluator per identity (operator, 2026-12-23): it answers for every
+  // VFS of the identity, so vfs.set_evaluator takes vfs and endpoint and no name.
+  it('sends vfs and the endpoint, and no name', async () => {
+    const { transport, routed } = recordingTransport([ACK]);
+
+    await vfsOn(transport).setEvaluator(V, { endpoint: `astral://${V}:vfs.authorize` });
+
+    expect(routed).toHaveLength(1);
+    expect(routed[0]!.Query).toBe(
+      `vfs.set_evaluator?vfs=${V}&endpoint=astral%3A%2F%2F${V}%3Avfs.authorize`,
+    );
+  });
+
+  it('clears the evaluator with an empty endpoint', async () => {
+    const { transport, routed } = recordingTransport([ACK]);
+
+    await vfsOn(transport).setEvaluator(V, { endpoint: '' });
+
+    expect(routed[0]!.Query).toBe(`vfs.set_evaluator?vfs=${V}&endpoint=`);
+  });
+
+  it('ignores a name, which the op does not take', async () => {
+    const { transport, routed } = recordingTransport([ACK]);
+
+    await vfsOn(transport).setEvaluator(V, {
+      name: 'photos',
+      endpoint: `astral://${V}:vfs.authorize`,
+    } as never);
+
+    expect(routed[0]!.Query).toBe(
+      `vfs.set_evaluator?vfs=${V}&endpoint=astral%3A%2F%2F${V}%3Avfs.authorize`,
     );
   });
 });

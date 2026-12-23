@@ -23,8 +23,9 @@ export const Ops = {
   touch: 'vfs.touch',
   chtimes: 'vfs.chtimes',
   /**
-   * The default op of a VFS evaluator. An app serves it for its own VFS and
-   * the node for the node's VFS; the {@link Vfs} client does not call it.
+   * The default op of an evaluator. An app serves it for every VFS of its
+   * identity and the node for its `default` VFS; the {@link Vfs} client does
+   * not call it.
    */
   authorize: 'vfs.authorize',
 } as const;

@@ -33,8 +33,8 @@ export interface RegisterRequestValue {
    */
   Vfs?: boolean | null;
   /**
-   * `true` names the app the evaluator of its own VFS, at
-   * `astral://<app identity>:vfs.authorize`; `false` leaves the evaluator
+   * `true` names the app the evaluator of its own identity, which answers
+   * for every VFS of the app, at `astral://<app identity>:vfs.authorize`; `false` leaves the evaluator
    * empty. Absent or `null` means `true`. Without a VFS it has no effect.
    */
   Evaluator?: boolean | null;

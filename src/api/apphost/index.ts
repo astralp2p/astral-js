@@ -54,7 +54,8 @@ export interface RegisterOptions {
    */
   vfs?: boolean;
   /**
-   * Whether the node names the app the evaluator of its own VFS, at
+   * Whether the node names the app the evaluator of its own identity, which
+   * answers for every VFS of the app, at
    * `astral://<app identity>:vfs.authorize`, sent as `Evaluator`. Absent: not
    * sent, and the node names the app. An app that does not serve
    * `vfs.authorize` passes `false`, which leaves the evaluator empty;
@@ -147,8 +148,8 @@ export class Apphost {
    * `apphost.access_token` object, shaped like {@link AccessTokenValue}.
    *
    * Unless `vfs` is `false`, the node also creates the VFS of the new identity
-   * and, unless `evaluator` is `false`, names the app its evaluator at
-   * `astral://<app identity>:vfs.authorize`. An app that does not serve
+   * and, unless `evaluator` is `false`, names the app the evaluator of its
+   * own identity at `astral://<app identity>:vfs.authorize`. An app that does not serve
    * `vfs.authorize` passes `evaluator: false`.
    *
    * REFUSAL PATHS. A registration the approvers decline ends at the request's

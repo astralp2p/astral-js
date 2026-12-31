@@ -48,6 +48,7 @@ export {
   INFO_TYPE,
   NodeStates,
   Powers,
+  SWARM_STATE_VFS,
 } from './consts.js';
 export type { NodeState, Power } from './consts.js';
 

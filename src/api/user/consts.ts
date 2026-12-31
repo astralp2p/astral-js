@@ -11,6 +11,14 @@ export const Ops = {
   join: 'user.join',
 } as const;
 
+/**
+ * The name of the VFS of a node that holds its SwarmState: one folder per entry
+ * kind at the root, and in it one file per entry, `/<kind>/<entry ID>`. Pass it
+ * as `name` to the ops of `api/vfs`; without it they act on the node's VFS
+ * `default`.
+ */
+export const SWARM_STATE_VFS = 'swarmstate';
+
 /** Wire type tag of the `user.info` reply. */
 export const INFO_TYPE = 'mod.user.info';
 

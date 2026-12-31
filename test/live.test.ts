@@ -16,16 +16,18 @@
 // approves `as=user`, read the signed contract back; (c) list the requests and
 // the stored contracts and find the ones of step b.
 //
+// SwarmState is read from the node's VFS `swarmstate`: `vfs.ls` of its root and
+// of each `/<kind>`, then `objects.load` of each entry.
+//
 // Raw queries, because the client has no binding for them: `user.swarm_requests`,
-// `user.answer_request`, `vfs.ls` and `objects.load` (the SwarmState reads;
-// `user.follow_swarm_state` has no op page, so the entries are read through the
-// documented `vfs.ls` of `/swarmstate/<kind>` and `objects.load`).
+// `user.answer_request` and `objects.load`.
 import { describe, expect, it } from 'vitest';
 import { connect } from '../src/apphost/index.js';
 import type { Host } from '../src/apphost/index.js';
 import type { AstralObject } from '../src/astral/index.js';
 import { Apphost } from '../src/api/apphost/index.js';
-import { User } from '../src/api/user/index.js';
+import { SWARM_STATE_VFS, User } from '../src/api/user/index.js';
+import { Vfs } from '../src/api/vfs/index.js';
 
 const endpoint = process.env.ASTRAL_LIVE_ENDPOINT;
 const userToken = process.env.ASTRAL_LIVE_USER_TOKEN;
@@ -57,19 +59,13 @@ interface Entry {
 }
 
 async function swarmEntries(host: Host): Promise<Entry[]> {
-  const node = host.identity;
+  const vfs = new Vfs(host);
+  const swarmState = { vfs: host.identity!, name: SWARM_STATE_VFS };
   const entries: Entry[] = [];
-  // The node names each folder of /swarmstate after the entry's object type
-  // (`mod.user.signed_join_request`, `mod.auth.signed_contract`, …), where the
-  // user protocol page says `swarmstate/<kind>/<object id>` with a
-  // `mod.user.entry_kind` word. The folders are listed, not assumed.
-  const kinds = (await call(host, 'vfs.ls', { vfs: String(node), path: '/swarmstate' })).map(
-    (e) => (e.value as { Name: string }).Name,
-  );
-  for (const kind of kinds) {
-    const listed = await call(host, 'vfs.ls', { vfs: String(node), path: `/swarmstate/${kind}` });
-    for (const e of listed) {
-      const { Name } = e.value as { Name: string };
+  // Each folder is named after the object type of its entries. The folders are
+  // listed, not assumed.
+  for (const { Name: kind } of await vfs.ls('/', swarmState)) {
+    for (const { Name } of await vfs.ls(`/${kind}`, swarmState)) {
       const [object] = await call(host, 'objects.load', { id: Name });
       expect(object, `objects.load ${Name}`).toBeDefined();
       entries.push({ kind, id: Name, object: object! });

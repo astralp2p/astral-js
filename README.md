@@ -252,6 +252,10 @@ against their astral-docs op pages, the request shapes against `json.Marshal`
 output of astral-go 95921c24 (regenerated at that revision: no change), and
 a live round trip against a running node of that revision passes (below).
 
+The live round trip also passes against a two-node swarm of astrald **5618be30**
+on 2026-12-31. It needs that astrald or a later one: an earlier node keeps
+SwarmState in its VFS `default`, not in the VFS `swarmstate`.
+
 ### Live check
 
 [`test/live.test.ts`](./test/live.test.ts) runs against a claimed astrald and
@@ -268,8 +272,8 @@ The node must hold the User key, and its apphost HTTP listener (`bind_http` in
 `apphost.yaml`) must be on, since that serves the `/.ws` endpoint. It
 
 1. reads the SwarmState: `user.swarm_status` for the members, then every entry
-   of `/swarmstate` (`vfs.ls`, `objects.load`), decoding a membership contract
-   and a join request;
+   of the node's VFS `swarmstate` (`Vfs.ls` with the name `SWARM_STATE_VFS`,
+   `objects.load`), decoding a membership contract and a join request;
 2. registers an app (`Apphost.register`), asks for
    `mod.objects.read_object_action` (`Apphost.requestContract`) while the User
    approves with `user.answer_request?as=user`, and checks the signed contract
@@ -277,8 +281,8 @@ The node must hold the User key, and its apphost HTTP listener (`bind_http` in
 3. lists the requests (`user.swarm_requests?all=true`) and the stored contracts
    and finds the request and the contract of step 2.
 
-The client has no binding for `user.swarm_requests`, `user.answer_request`,
-`vfs.ls` or `objects.load`, so those go through raw `Host.call`.
+The client has no binding for `user.swarm_requests`, `user.answer_request` or
+`objects.load`, so those go through raw `Host.call`.
 
 ## License
 

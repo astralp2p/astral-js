@@ -169,7 +169,8 @@ export interface PowersOptions {
  * The `powers` query argument of `opts`, or `undefined` when there are none.
  *
  * @throws {TypeError} On a word that is not a power, or a power twice; nothing
- *   is routed then. The node refuses both with `invalid powers`.
+ *   is routed then. The node answers them `"<word>" is not a power` and
+ *   `power "<word>" named twice`.
  */
 function powersArg(opts: PowersOptions): string | undefined {
   const powers = opts.powers ?? [];
@@ -385,14 +386,14 @@ export class User {
    * {@link User.join}) and a `claimed` one; `Manager` is the appointed manager
    * or `null`. On a `fresh` or `unclaimed` node every caller gets `State` and
    * `Manager`, and the aliases, `ContractID` and `Contract` are empty. On a
-   * `claimed` node the caller must hold `mod.user.see_swarm_action` (the user
-   * and every node in the same local swarm hold it by default), and the reply
-   * also carries the aliases and the active contract with its id.
+   * `claimed` node the user, the members of the swarm and the apps they host
+   * get every field, the aliases and the active contract with its id among
+   * them.
    *
    * The node's gate decides which sessions reach the op; by default it admits
    * `user.info` in every state, with a token or without, and a refused session
    * gets a wire `denied` (a {@link Denied} from {@link Host.query}). On a
-   * `claimed` node an unauthorized caller gets an `error_message`
+   * `claimed` node any other caller gets an `error_message`
    * "not permitted", a {@link RemoteError}. An accepted query that yields no
    * object, or an object other than a well-formed `mod.user.info`, rejects
    * with a {@link ProtocolError}.
@@ -426,7 +427,7 @@ export class User {
    * `origin not allowed: network`, `no active contract`, `unknown identity`,
    * `zero identity`, `cannot join self`, `not permitted`,
    * `identity expelled from swarm`, `node is already a swarm member`,
-   * `invalid powers: ...`, `route not found`, or an error `user.join` answers
+   * `route not found`, or an error `user.join` answers
    * on `node` (`node already claimed`, `request expired`, …). An accepted query
    * that yields no object rejects with a {@link ProtocolError}.
    *

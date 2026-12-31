@@ -182,7 +182,9 @@ signing/exchange choreography before being treated as frozen.
 
 - Verified against astrald **0254e00c + astral-go 95921c24 (astrald PR #836)**
   and astral-docs **69e02c5f**, on 2026-12-18: unit tests, and the live check
-  `test/live.test.ts` (see the README, "Verified against").
+  `test/live.test.ts` (see the README, "Verified against"). The op names,
+  arguments, typed values and refusal texts were checked again on 2026-12-31,
+  against astral-docs **2e5f37c2**, the revision the submodule pins.
 - Deferred: native IPC (binary unix/tcp) transport, `objects.read` and
   `vfs.read` (raw unframed bytes — not representable over JSON: the node
   splits them into text frames on newlines, keeps back the bytes after the

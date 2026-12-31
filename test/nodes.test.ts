@@ -18,6 +18,9 @@ const LINK: LinkInfoValue = {
   Network: 'tcp',
   HighPressure: false,
   BytesThroughput: 1024,
+  Age: 8040000000000,
+  RTT: 18000000,
+  RTTAge: 4000000000,
 };
 
 const ENDPOINT: EndpointWithTTLValue = {

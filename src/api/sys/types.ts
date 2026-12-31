@@ -21,8 +21,8 @@ export interface RegisterManagerRequestValue {
    */
   ContractPermits: ClauseValue[];
   /**
-   * Removed: the node refuses a request that names any
-   * `mod.sys.policy_binding`, so the list is always empty.
+   * Policies are removed: the node ignores the field, and the list is always
+   * empty.
    */
   Policies: [];
 }

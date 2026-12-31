@@ -84,8 +84,7 @@ export class Sys {
    *
    * REFUSAL PATHS. The node checks the request first: a clause that fails the
    * clause check gets a {@link RemoteError} `invalid clause: <type>: <detail>`
-   * (a role: `a role is not requestable`), and a request that names a policy
-   * gets `policies are removed: send no Policies`. A node that is not fresh (it
+   * (a role: `a role is not requestable`). A node that is not fresh (it
    * has a manager, has an active contract, or has held one before) answers a
    * {@link RemoteError} "node is not fresh" ({@link Refusals}.notFresh). A query
    * from a network origin gets an `error_message`, a {@link RemoteError}. The

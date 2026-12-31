@@ -252,6 +252,10 @@ against their astral-docs op pages, the request shapes against `json.Marshal`
 output of astral-go 95921c24 (regenerated at that revision: no change), and
 a live round trip against a running node of that revision passes (below).
 
+On 2026-12-31 the op names, their arguments, the typed values and the refusal
+texts were checked again, against astral-docs **2e5f37c2**, the revision
+`.ai/system` pins.
+
 The live round trip also passes against a two-node swarm of astrald **5618be30**
 on 2026-12-31. It needs that astrald or a later one: an earlier node keeps
 SwarmState in its VFS `default`, not in the VFS `swarmstate`.

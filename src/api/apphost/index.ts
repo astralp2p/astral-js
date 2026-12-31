@@ -123,9 +123,11 @@ export class Apphost {
    * {@link RegisterOptions.icon}, also for a bare `register()`, because the op
    * reads one object. The request asks for no clauses. The node files a
    * registration request in SwarmState and waits until an approver that auth
-   * allows approves it (the user and every holder of the swarm manager role; this node itself only while its
-   * `register_self_approve` setting is on, and a node holding the swarm
-   * manager role approves on its own). It then generates a new keypair, signs
+   * allows approves it with `user.answer_request`: the user, or a holder of the
+   * swarm manager role. This node approves its own request without that answer
+   * only while its `register_auto_approve` setting is on (off by default), and
+   * no node approves the registration of another host on its own. It then
+   * generates a new keypair, signs
    * and stores the hosting contract between the new identity and the node,
    * which carries the hosted identity role and nothing else, and issues an
    * access token valid for 10 years — returned as the `value` of a single
@@ -137,7 +139,7 @@ export class Apphost {
    * REFUSAL PATHS. A registration the approvers decline ends at the request's
    * `Timeout` (1 hour) with a {@link RemoteError} "registration declined"; on
    * an unclaimed node the message reads `registration declined: this node is
-   * unclaimed and register_self_approve is off`, and a cap answers
+   * unclaimed and register_auto_approve is off`, and a cap answers
    * `registration declined: 4 requests of this name and origin are open` or
    * `registration declined: 64 registration requests of this node are open`.
    * A query from a network origin gets an `error_message`, a
@@ -190,8 +192,10 @@ export class Apphost {
    * clause: only a clause that a chain root answers for the approver is ever
    * approved, so ask for what the swarm can give an app — reads of objects
    * (`mod.objects.read_object_action`, `mod.objects.search_object_action`) and
-   * of a VFS (`mod.vfs.read_action`). `mod.services.discover_service_action`
-   * and `mod.vfs.write_action` are never approved.
+   * of a VFS (`mod.vfs.read_action`), which the user or a swarm manager
+   * approves, and writes of the VFSes a clause names (`mod.vfs.write_action`),
+   * which the user alone approves. Nobody approves
+   * `mod.services.discover_service_action`.
    *
    * When a live chain already covers the clauses the node answers its contract
    * at once. Otherwise it files a request in SwarmState (`Timeout` 1 hour),

@@ -31,7 +31,7 @@ describe('sys consts', () => {
   it('leaves no policy surface in sys', () => {
     expect(sysApi).not.toHaveProperty('Policies');
     expect(Types).not.toHaveProperty('policyBinding');
-    expect(Refusals.policiesRemoved).toBe('policies are removed: send no Policies');
+    expect(Refusals).not.toHaveProperty('policiesRemoved');
   });
 
   it('leaves no manager appointment in apphost', () => {
@@ -110,7 +110,6 @@ describe('Sys.registerManager', () => {
   it.each([
     'invalid clause: mod.user.swarm_member_role: a role is not requestable',
     'invalid clause: missing type',
-    'policies are removed: send no Policies',
   ])('surfaces %s as a RemoteError', async (message) => {
     const { transport, closes } = recordingTransport([{ type: 'error_message', value: message }]);
 

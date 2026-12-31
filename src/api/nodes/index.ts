@@ -70,8 +70,17 @@ export interface LinkInfoValue {
   Network: string;
   /** Whether the link is under pressure. */
   HighPressure: boolean;
-  /** Bytes moved over the link so far. */
+  /** The measured throughput, in bytes per second. */
   BytesThroughput: number;
+  /** Nanoseconds since the link was created. */
+  Age: number;
+  /**
+   * The smoothed round trip of the link's keepalive pings, in nanoseconds;
+   * `null` until the first pong.
+   */
+  RTT: number | null;
+  /** Nanoseconds since the link's last pong; `null` until the first pong. */
+  RTTAge: number | null;
 }
 
 /**

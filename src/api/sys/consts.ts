@@ -18,6 +18,4 @@ export const Types = {
  */
 export const Refusals = {
   notFresh: 'node is not fresh',
-  /** The node refuses a request that names any policy binding. */
-  policiesRemoved: 'policies are removed: send no Policies',
 } as const;

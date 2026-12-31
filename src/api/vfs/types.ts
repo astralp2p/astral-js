@@ -64,13 +64,6 @@ export interface InfoValue {
   Inodes: number;
   /** The identity's inode limit in effect (`uint64`); `0` is no limit. */
   InodeLimit: number;
-  /**
-   * The identity's evaluator: the endpoint the node asks about a caller its
-   * own rules refuse on any VFS of the identity,
-   * `astral://<identity-or-alias>:<op>`; empty when there is none. Every VFS
-   * of one identity reports the same endpoint.
-   */
-  Evaluator: string;
   /** Bytes of content this VFS holds (`uint64`). */
   VFSUsage: number;
   /** Entries in this VFS (`uint64`). */
@@ -83,8 +76,7 @@ export interface InfoValue {
 
 /**
  * The JSON `value` of a `mod.vfs.read_action`: the question whether `ActorID`
- * may read the VFS `(VFSID, Name)`. An app that evaluates its VFS reads it as
- * the input of `vfs.authorize`. The action fields come first, flattened as
+ * may read the VFS `(VFSID, Name)`. The action fields come first, flattened as
  * astral-go's embedded `auth.Check`.
  */
 export interface ReadActionValue {

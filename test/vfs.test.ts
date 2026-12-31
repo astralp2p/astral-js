@@ -48,7 +48,6 @@ const INFO: InfoValue = {
   Quota: 1073741824,
   Inodes: 3,
   InodeLimit: 1000000,
-  Evaluator: '',
   VFSUsage: 6,
   VFSInodes: 1,
   VFSCount: 2,
@@ -76,7 +75,6 @@ describe('vfs consts', () => {
       volumes: 'vfs.volumes',
       create: 'vfs.create',
       setQuota: 'vfs.set_quota',
-      setEvaluator: 'vfs.set_evaluator',
       ls: 'vfs.ls',
       stat: 'vfs.stat',
       statfs: 'vfs.statfs',
@@ -87,7 +85,6 @@ describe('vfs consts', () => {
       remove: 'vfs.remove',
       touch: 'vfs.touch',
       chtimes: 'vfs.chtimes',
-      authorize: 'vfs.authorize',
     });
   });
 
@@ -110,12 +107,11 @@ describe('vfs consts', () => {
     expect(Refusals.quotaExceeded).toBe('quota exceeded');
     expect(Refusals.noInodesLeft).toBe('no inodes left');
     expect(Refusals.noVfsesLeft).toBe('no vfses left');
-    expect(Object.values(Refusals)).toHaveLength(15);
+    expect(Object.values(Refusals)).toHaveLength(14);
   });
 
-  it('has no method for vfs.read, vfs.authorize or vfs.set_identity_quota', () => {
+  it('has no method for vfs.read or vfs.set_identity_quota', () => {
     expect(Vfs.prototype).not.toHaveProperty('read');
-    expect(Vfs.prototype).not.toHaveProperty('authorize');
     expect(Vfs.prototype).not.toHaveProperty('setIdentityQuota');
   });
 });
@@ -214,7 +210,7 @@ describe('vfs types', () => {
     return receiver.next();
   }
 
-  it('decodes a read action an evaluator receives, Name after VFSID', async () => {
+  it('decodes a read action, Name after VFSID', async () => {
     const o = await receive(
       `{"Type":"mod.vfs.read_action","Object":{"Nonce":"a1b2c3d4e5f60718","ActorID":"${W}","VFSID":"${V}","Name":"photos","Path":"/notes/today.txt"}}\n`,
     );
@@ -255,7 +251,6 @@ describe('vfs types', () => {
       'Quota',
       'Inodes',
       'InodeLimit',
-      'Evaluator',
       'VFSUsage',
       'VFSInodes',
       'VFSCount',
@@ -388,10 +383,9 @@ describe('Vfs query arguments', () => {
     expect(routed[0]!.Query).toBe('vfs.ls');
   });
 
-  it('sends no limit, evaluator or recursive it is not given', async () => {
+  it('sends no limit or recursive it is not given', async () => {
     const calls: Array<[(c: Vfs) => Promise<unknown>, AstralObject[], string]> = [
       [(c) => c.setQuota(V), [ACK], `vfs.set_quota?vfs=${V}`],
-      [(c) => c.setEvaluator(V), [ACK], `vfs.set_evaluator?vfs=${V}`],
       [(c) => c.remove('/a.txt'), [ACK], 'vfs.remove?path=%2Fa.txt'],
     ];
     for (const [call, replies, query] of calls) {
@@ -487,42 +481,6 @@ describe('Vfs.setQuota', () => {
 
     await expect(vfsOn(transport).setQuota(V)).rejects.toThrow(
       new RemoteError(Refusals.notPermitted),
-    );
-  });
-});
-
-describe('Vfs.setEvaluator', () => {
-  // One evaluator per identity (operator, 2026-12-23): it answers for every
-  // VFS of the identity, so vfs.set_evaluator takes vfs and endpoint and no name.
-  it('sends vfs and the endpoint, and no name', async () => {
-    const { transport, routed } = recordingTransport([ACK]);
-
-    await vfsOn(transport).setEvaluator(V, { endpoint: `astral://${V}:vfs.authorize` });
-
-    expect(routed).toHaveLength(1);
-    expect(routed[0]!.Query).toBe(
-      `vfs.set_evaluator?vfs=${V}&endpoint=astral%3A%2F%2F${V}%3Avfs.authorize`,
-    );
-  });
-
-  it('clears the evaluator with an empty endpoint', async () => {
-    const { transport, routed } = recordingTransport([ACK]);
-
-    await vfsOn(transport).setEvaluator(V, { endpoint: '' });
-
-    expect(routed[0]!.Query).toBe(`vfs.set_evaluator?vfs=${V}&endpoint=`);
-  });
-
-  it('ignores a name, which the op does not take', async () => {
-    const { transport, routed } = recordingTransport([ACK]);
-
-    await vfsOn(transport).setEvaluator(V, {
-      name: 'photos',
-      endpoint: `astral://${V}:vfs.authorize`,
-    } as never);
-
-    expect(routed[0]!.Query).toBe(
-      `vfs.set_evaluator?vfs=${V}&endpoint=astral%3A%2F%2F${V}%3Avfs.authorize`,
     );
   });
 });

@@ -150,15 +150,14 @@ same `Session` / `Transport` seam.
   `move(from, to)→EntryValue`, `remove(path, {recursive?})`,
   `touch(path)→EntryValue` (the node's time), `chtimes(path, time)→EntryValue`
   (exactly `time`, a `Date` or an RFC 3339 string); administration takes `vfs`
-  as its first argument: `create(vfs, {name?})`,
-  `setEvaluator(vfs, {name?, endpoint?})`, and
+  as its first argument: `create(vfs, {name?})` and
   `setQuota(vfs, {bytes?, inodes?, vfses?})` (the identity's limits, which
   cover all its VFSes together; no `name`; each limit is sent only when given,
   and an absent one stays as it is); `volumes()→InfoValue[]` takes nothing.
   There is no `setIdentityQuota`: every limit belongs to the identity.
   `mod.vfs.info` carries `Name` after `VFS`; `Usage`, `Quota`, `Inodes` and
   `InodeLimit` are the identity's totals and limits, and `VFSUsage`,
-  `VFSInodes`, `VFSCount` and `VFSLimit` follow `Evaluator`. A new VFS past the
+  `VFSInodes`, `VFSCount` and `VFSLimit` follow them. A new VFS past the
   identity's VFS limit is refused with `no vfses left`
   (`Refusals.noVfsesLeft`). The actions carry `Name` after `VFSID`. `write` queries
   with `in=text`, reads the `ack`, sends `blob` chunks as text-encoding lines
@@ -168,7 +167,7 @@ same `Session` / `Transport` seam.
   relays the frames' bytes to the op unchanged after accept. `readClause` /
   `writeClause` build clauses whose constraints list identities (every VFS of
   the identity) and `ref(vfs, name)` (`mod.vfs.ref`, one named VFS). No
-  `read` (raw bytes, see Deferred) and no `authorize` (an app serves it).
+  `read` (raw bytes, see Deferred).
 
 Method names mirror the op strings (camelCase of the op's operation segment):
 `user.swarm_status`→`swarmStatus`, `dir.resolve`→`resolve`, etc. The three

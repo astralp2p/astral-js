@@ -7,7 +7,6 @@ export const Ops = {
   volumes: 'vfs.volumes',
   create: 'vfs.create',
   setQuota: 'vfs.set_quota',
-  setEvaluator: 'vfs.set_evaluator',
   ls: 'vfs.ls',
   stat: 'vfs.stat',
   statfs: 'vfs.statfs',
@@ -22,12 +21,6 @@ export const Ops = {
   remove: 'vfs.remove',
   touch: 'vfs.touch',
   chtimes: 'vfs.chtimes',
-  /**
-   * The default op of an evaluator. An app serves it for every VFS of its
-   * identity and the node for its `default` VFS; the {@link Vfs} client does
-   * not call it.
-   */
-  authorize: 'vfs.authorize',
 } as const;
 
 /** Wire type tags of the vfs protocol objects. */
@@ -88,5 +81,4 @@ export const Refusals = {
   noVfsesLeft: 'no vfses left',
   invalidTime: 'invalid time',
   noStorage: 'no storage',
-  invalidEndpoint: 'invalid endpoint',
 } as const;
